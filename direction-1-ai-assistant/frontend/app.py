@@ -451,6 +451,57 @@ def _analysis_reply() -> str:
     )
 
 
+def _looks_like_query(prompt: str) -> bool:
+    """判断聊天问题是否属于查账，而不是记账或预算查询。
+
+    只做意图路由；时间范围和类别仍由后端 /api/v1/query 解析。
+    """
+    text = (prompt or "").strip()
+    if not text:
+        return False
+    keywords = (
+        "查账", "查询", "查一下", "查下", "花了多少", "花多少",
+        "花费多少", "消费多少", "哪类", "哪种", "最多",
+        "统计", "分析", "消费情况", "支出情况", "开销", "账单",
+    )
+    return any(keyword in text for keyword in keywords)
+
+
+def _query_reply(question: str) -> str:
+    """调用 /api/v1/query，并返回可直接放进聊天气泡的回答。"""
+    data = api_client.query_accounts(question) or {}
+    answer = str(data.get("answer") or "").strip()
+    result = data.get("result") if isinstance(data, dict) else None
+    if not answer and isinstance(result, dict):
+        total = result.get("total_amount")
+        count = result.get("count")
+        if total is not None or count is not None:
+            parts = []
+            if total is not None:
+                parts.append(f"合计支出 ¥{float(total):,.2f}")
+            if count is not None:
+                parts.append(f"共 {count} 笔")
+            answer = "，".join(parts) + "。"
+    if not answer:
+        answer = "查询完成，但没有返回可展示的结果。"
+
+    # 展示后端解析出的时间/分类，证明不是固定本月；前端不自行解析。
+    filters = data.get("filters") if isinstance(data, dict) else None
+    if not isinstance(filters, dict):
+        filters = data.get("time_range") if isinstance(data, dict) else None
+    if isinstance(filters, dict):
+        parts = []
+        if filters.get("start"):
+            parts.append(f"开始 {str(filters['start']).replace('T', ' ')[:16]}")
+        if filters.get("end"):
+            parts.append(f"结束 {str(filters['end']).replace('T', ' ')[:16]}")
+        if filters.get("category"):
+            parts.append(f"分类 {filters['category']}")
+        if parts:
+            answer += "\n\n> 识别范围：" + " · ".join(parts)
+    return answer
+
+
 def mock_nlu(text: str) -> dict:
     """Mock 意图识别：AA/普通记账返回可编辑 draft，其余返回文字 reply。"""
     prompt = (text or "").strip()
@@ -488,9 +539,9 @@ def mock_nlu(text: str) -> dict:
     if any(keyword in prompt for keyword in ("预算", "超支", "还剩多少")):
         return {"intent": "budget", "reply": _budget_reply()}
 
-    # 3) 消费分析
-    if any(keyword in prompt for keyword in ("分析", "结构", "统计", "多少")):
-        return {"intent": "analysis", "reply": _analysis_reply()}
+    # 3) 自然语言查账（时间/类别由后端 /api/v1/query 解析）
+    if _looks_like_query(prompt):
+        return {"intent": "query", "reply": _query_reply(prompt)}
 
     # 4) 普通记账
     amount = _extract_amount(prompt)
@@ -921,11 +972,11 @@ def _real_parse_result(prompt: str) -> dict:
 
 
 def _real_chat_result(prompt: str) -> dict:
-    """真实模式意图分支：预算 / 分析 / 自然语言记账。"""
+    """真实模式意图分支：预算 / 自然语言查账 / 自然语言记账。"""
     if any(keyword in prompt for keyword in ("预算", "超支", "还剩多少")):
         return {"intent": "budget", "reply": _budget_reply()}
-    if any(keyword in prompt for keyword in ("分析", "结构", "统计", "多少")):
-        return {"intent": "analysis", "reply": _analysis_reply()}
+    if _looks_like_query(prompt):
+        return {"intent": "query", "reply": _query_reply(prompt)}
     return _real_parse_result(prompt)
 
 
