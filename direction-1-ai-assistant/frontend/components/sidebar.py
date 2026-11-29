@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-左侧边栏（对话 / 日历 / 统计 三模式）
-====================================
+左侧边栏（对话 / 日历 / 统计 / 流水 四模式）
+============================================
 结构：
   1. Logo / 标题
-  2. 模式切换：💬 对话 / 📅 日历 / 📊 统计（st.radio）
+  2. 模式切换：💬 对话 / 📅 日历 / 📊 统计 / 🧾 流水（st.radio）
   3. 本月预算进度（原生 st.progress）
   4. 历史会话列表（st.button + 无边框样式模拟文字列表）
   5. 底部面板：⚙️ 高级设置 st.expander（后端地址 / 演示模式 / 预算模拟 slider）
@@ -19,7 +19,7 @@ import streamlit as st
 import config
 from components import budget_settings, custom_style
 
-VIEW_MODES = ("💬 对话", "📅 日历", "📊 统计")
+VIEW_MODES = ("💬 对话", "📅 日历", "📊 统计", "🧾 流水")
 
 
 def render_sidebar(sessions, current_id, spent, budget, demo_mode=True,
