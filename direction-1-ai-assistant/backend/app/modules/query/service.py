@@ -4,6 +4,7 @@
 金额与笔数始终由后端聚合计算，模型只负责解析条件，不生成数字结论。
 """
 
+import calendar
 from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
@@ -65,6 +66,14 @@ def _parse_category(question: str) -> Optional[str]:
     return None
 
 
+def _this_month_range(now: datetime) -> tuple[datetime, datetime]:
+    """返回本月第一天 00:00:00 与本月最后一天 23:59:59。"""
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    last_day = calendar.monthrange(now.year, now.month)[1]
+    end = now.replace(day=last_day, hour=23, minute=59, second=59, microsecond=0)
+    return start, end
+
+
 def _range_by_period(period: str, now: datetime) -> tuple[datetime, datetime, str]:
     """按模型给出的周期枚举计算时间范围与中文描述；默认本月。"""
     if period == "yesterday":
@@ -83,8 +92,7 @@ def _range_by_period(period: str, now: datetime) -> tuple[datetime, datetime, st
         end = now.replace(hour=23, minute=59, second=59, microsecond=0)
         return start, end, "今天"
 
-    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    end = now.replace(hour=23, minute=59, second=59, microsecond=0)
+    start, end = _this_month_range(now)
     return start, end, "本月"
 
 
@@ -98,7 +106,7 @@ def _parse_range(question: str, now: datetime) -> tuple[datetime, datetime, str]
 
     if "昨天" in question:
         start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-        end = start.replace(hour=23, minute=0, second=59)
+        end = start.replace(hour=23, minute=59, second=59)
         return start, end, "昨天"
 
     if "今天" in question or "今日" in question:
@@ -106,8 +114,7 @@ def _parse_range(question: str, now: datetime) -> tuple[datetime, datetime, str]
         end = now.replace(hour=23, minute=59, second=59, microsecond=0)
         return start, end, "今天"
 
-    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    end = now.replace(hour=23, minute=59, second=59, microsecond=0)
+    start, end = _this_month_range(now)
     return start, end, "本月"
 
 

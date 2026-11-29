@@ -6,6 +6,7 @@ services:
     container_name: ledger-mysql
     restart: unless-stopped
     environment:
+      TZ: Asia/Shanghai
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE}
       MYSQL_USER: ${MYSQL_USER}
@@ -30,6 +31,7 @@ services:
       mysql:
         condition: service_healthy
     environment:
+      TZ: Asia/Shanghai
       DATABASE_URL: mysql+pymysql://${MYSQL_USER}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE}?charset=utf8mb4
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8501}
       LLM_API_KEY: ${LLM_API_KEY:-}
@@ -50,6 +52,7 @@ services:
     depends_on:
       - backend
     environment:
+      TZ: Asia/Shanghai
       BACKEND_URL: http://backend:8000
     ports:
       - "8501:8501"
