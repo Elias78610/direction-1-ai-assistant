@@ -12,7 +12,6 @@ RUN uv sync --frozen --no-dev
 
 COPY app.py config.py utils.py ./
 COPY components ./components
-COPY sections ./sections
 COPY services ./services
 COPY .streamlit ./.streamlit
 

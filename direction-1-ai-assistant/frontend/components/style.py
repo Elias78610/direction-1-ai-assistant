@@ -362,18 +362,3 @@ header[data-testid="stHeader"] { background: transparent !important; }
 def apply_global_css() -> None:
     """注入全局样式（app.py 启动时调用一次）。"""
     st.markdown(_CSS, unsafe_allow_html=True)
-
-
-# ── 旧版页面组件兼容函数（新的对话界面不再使用；保留是为了不破坏 sections/ 里的旧代码）──
-def page_header(title: str, subtitle: str = "") -> None:
-    """兼容旧版主区域标题。"""
-    st.markdown(f"#### {title}")
-    if subtitle:
-        st.caption(subtitle)
-
-
-def section_header(icon: str, title: str, desc: str = "") -> None:
-    """兼容旧版分区标题。"""
-    st.markdown(f"#### {icon} {title}")
-    if desc:
-        st.caption(desc)

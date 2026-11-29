@@ -407,7 +407,11 @@ GET /api/v1/stats/trend?start=2026-11-01&end=2026-11-30&granularity=day
 
 ### 4.2 自然语言记账
 
-状态：未实现。
+状态：已实现（规则解析 + 可选大模型增强）。
+
+- 配置 `LLM_API_KEY` / `LLM_MODEL` 后优先调用大模型解析
+- 未配置、超时、返回非法 JSON 时自动回退规则解析
+- 只解析不入库，金额、类别、时间等字段识别不出时返回 `null`
 
 ```
 POST /api/v1/expenses/parse
@@ -439,7 +443,11 @@ POST /api/v1/expenses/parse
 
 ### 4.3 自然语言查账
 
-状态：未实现。
+状态：已实现（条件解析支持大模型，金额由后端 SQL 聚合）。
+
+- 支持的时间范围：今天、昨天、本月、上月
+- 配置 `LLM_API_KEY` 后由模型解析类别与周期；失败时回退关键词规则
+- 模型只解析查询条件，金额和笔数始终由后端计算
 
 ```
 POST /api/v1/query
@@ -472,7 +480,12 @@ POST /api/v1/query
 
 ### 4.4 小票 OCR
 
-状态：未实现。
+状态：已实现（需配置 OpenAI 兼容的多模态视觉模型）。
+
+- 需要 `VISION_API_KEY` / `VISION_API_BASE` / `VISION_MODEL`
+- 未配置或模型调用失败返回 `503 OCR_UNAVAILABLE`，前端降级为手动录入
+- 图片保存到 `data/uploads/日期/`，返回相对路径 `image_path`
+- 一张小票可能返回多笔 `items`，每笔都需要用户确认后再入库
 
 ```
 POST /api/v1/receipts/ocr

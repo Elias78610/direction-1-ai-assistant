@@ -4,7 +4,7 @@
 
 - 核对日期：2026-11-24
 - 前端现状：`app.py`、`components/sidebar.py`、`components/calendar_view.py` 目前全部走本地 Mock，尚未真正调用后端。
-- 后端现状：本机 `http://127.0.0.1:8000` 当前不可达，无法对照 `/openapi.json` 逐条核验；以下依据 `config.py`、`services/api_client.py`、`docs/接口对接说明.md` 与当前 UI 的实际需要整理。拿到后端 `/docs` 后仍需核对路径、参数名和字段名。
+- 后端现状：以下依据 `config.py`、`services/api_client.py` 与当前 UI 的实际需要整理；最新接口字段以 [`../../docs/api.md`](../../docs/api.md) 为准。
 
 ---
 
