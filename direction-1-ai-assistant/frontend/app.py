@@ -35,7 +35,7 @@ import streamlit.components.v1 as components
 import config
 from components import budget_alert, calendar_view, custom_style, emotion_mascot
 from components import sidebar as sidebar_ui
-from components import stats_view
+from components import stats_view, transactions_view
 from components.style import apply_global_css
 from services import api_client
 from utils import current_month_key, month_range, to_error_message
@@ -54,7 +54,7 @@ apply_global_css()
 
 # ── Mock 数据与常量 ────────────────────────────────────────────
 DEMO_BUDGET = {"budget": 2061.17}
-CATEGORIES = ("餐饮", "交通", "购物", "娱乐", "居住", "医疗", "其他")
+CATEGORIES = ("餐饮", "交通", "购物", "娱乐", "居住", "医疗", "教育", "其他")
 SOURCE_LABELS = {
     "text": "文本记账",
     "nlp": "自然语言记账",
@@ -111,7 +111,7 @@ def _flush_api_error() -> None:
 
 
 def _load_categories() -> list:
-    """类别：Demo 用内置 7 类；真实模式加载 /api/v1/categories（缓存）。"""
+    """类别：Demo 用内置 8 类；真实模式加载 /api/v1/categories（缓存）。"""
     if _is_demo_mode():
         return list(CATEGORIES)
     cached = st.session_state.get("categories_real")
@@ -259,7 +259,8 @@ def _month_bounds(month_key: str) -> tuple:
 
 def _clear_pending() -> None:
     """清理当前会话里的临时交互状态。"""
-    for key in ("pending_draft", "pending_prompt", "pending_upload", "pending_receipt"):
+    for key in ("pending_draft", "pending_prompt", "pending_upload",
+                "pending_receipt", "pending_ocr_queue"):
         st.session_state.pop(key, None)
 
 
@@ -293,7 +294,7 @@ def _init_state() -> None:
         st.session_state["view_mode"] = "💬 对话"
     elif mode == "📅 日历模式":
         st.session_state["view_mode"] = "📅 日历"
-    elif mode not in ("💬 对话", "📅 日历", "📊 统计"):
+    elif mode not in ("💬 对话", "📅 日历", "📊 统计", "🧾 流水"):
         st.session_state["view_mode"] = "💬 对话"
 
     if not st.session_state.sessions:
@@ -413,7 +414,7 @@ def _budget_reply() -> str:
         f"预算 **¥{budget:,.2f}**，{tail}。\n\n"
         "- 餐饮 **28.5%**\n"
         "- 购物 **17.1%**\n"
-        "- 娱乐休闲 **14.8%**\n\n"
+        "- 娱乐 **14.8%**\n\n"
         "> 当前为演示数据。"
     )
 
@@ -441,10 +442,61 @@ def _analysis_reply() -> str:
         "📊 本月共 **11 笔**消费，合计 **¥1,752.00**：\n\n"
         "- 餐饮 **28.5%**\n"
         "- 购物 **17.1%**\n"
-        "- 娱乐休闲 **14.8%**\n"
+        "- 娱乐 **14.8%**\n"
         "- 其他 **39.6%**\n\n"
         "餐饮接近三成，是本月最大的开销。"
     )
+
+
+def _looks_like_query(prompt: str) -> bool:
+    """判断聊天问题是否属于查账，而不是记账或预算查询。
+
+    只做意图路由；时间范围和类别仍由后端 /api/v1/query 解析。
+    """
+    text = (prompt or "").strip()
+    if not text:
+        return False
+    keywords = (
+        "查账", "查询", "查一下", "查下", "花了多少", "花多少",
+        "花费多少", "消费多少", "哪类", "哪种", "最多",
+        "统计", "分析", "消费情况", "支出情况", "开销", "账单",
+    )
+    return any(keyword in text for keyword in keywords)
+
+
+def _query_reply(question: str) -> str:
+    """调用 /api/v1/query，并返回可直接放进聊天气泡的回答。"""
+    data = api_client.query_accounts(question) or {}
+    answer = str(data.get("answer") or "").strip()
+    result = data.get("result") if isinstance(data, dict) else None
+    if not answer and isinstance(result, dict):
+        total = result.get("total_amount")
+        count = result.get("count")
+        if total is not None or count is not None:
+            parts = []
+            if total is not None:
+                parts.append(f"合计支出 ¥{float(total):,.2f}")
+            if count is not None:
+                parts.append(f"共 {count} 笔")
+            answer = "，".join(parts) + "。"
+    if not answer:
+        answer = "查询完成，但没有返回可展示的结果。"
+
+    # 展示后端解析出的时间/分类，证明不是固定本月；前端不自行解析。
+    filters = data.get("filters") if isinstance(data, dict) else None
+    if not isinstance(filters, dict):
+        filters = data.get("time_range") if isinstance(data, dict) else None
+    if isinstance(filters, dict):
+        parts = []
+        if filters.get("start"):
+            parts.append(f"开始 {str(filters['start']).replace('T', ' ')[:16]}")
+        if filters.get("end"):
+            parts.append(f"结束 {str(filters['end']).replace('T', ' ')[:16]}")
+        if filters.get("category"):
+            parts.append(f"分类 {filters['category']}")
+        if parts:
+            answer += "\n\n> 识别范围：" + " · ".join(parts)
+    return answer
 
 
 def mock_nlu(text: str) -> dict:
@@ -484,9 +536,9 @@ def mock_nlu(text: str) -> dict:
     if any(keyword in prompt for keyword in ("预算", "超支", "还剩多少")):
         return {"intent": "budget", "reply": _budget_reply()}
 
-    # 3) 消费分析
-    if any(keyword in prompt for keyword in ("分析", "结构", "统计", "多少")):
-        return {"intent": "analysis", "reply": _analysis_reply()}
+    # 3) 自然语言查账（时间/类别由后端 /api/v1/query 解析）
+    if _looks_like_query(prompt):
+        return {"intent": "query", "reply": _query_reply(prompt)}
 
     # 4) 普通记账
     amount = _extract_amount(prompt)
@@ -646,6 +698,49 @@ def _render_empty_state() -> None:
                     st.rerun()
 
 
+def _build_ocr_drafts(result: dict) -> list:
+    """把 OCR 响应的 items 转成逐笔确认草稿列表（契约 4.4）。"""
+    items = (result or {}).get("items") or []
+    image_path = (result or {}).get("image_path")
+    raw_text = (result or {}).get("raw_text") or ""
+    warnings = (result or {}).get("warnings") or []
+    drafts = []
+    for index, item in enumerate(items, start=1):
+        spent_at = str(item.get("spent_at") or "")
+        date_str = (spent_at[:10] if len(spent_at) >= 10
+                    else datetime.date.today().isoformat())
+        header = ("收到小票，已识别以下信息，请确认："
+                  if len(items) == 1
+                  else f"识别到 {len(items)} 笔，请确认第 {index} 笔：")
+        draft = _build_draft(
+            float(item.get("amount") or 0),
+            item.get("category") or "其他",
+            item.get("note") or "",
+            "ocr",
+            header,
+            direction="expense",
+            raw_input=raw_text,
+        )
+        draft["date"] = date_str
+        draft["image_path"] = image_path
+        draft["confidence"] = item.get("confidence")
+        draft["warnings"] = warnings if isinstance(warnings, list) else []
+        drafts.append(draft)
+    return drafts
+
+
+def _advance_ocr_queue() -> bool:
+    """确认/跳过一笔后，取出下一笔 OCR 草稿。"""
+    queue = st.session_state.get("pending_ocr_queue") or []
+    if not queue:
+        return False
+    next_draft = queue.pop(0)
+    st.session_state["pending_ocr_queue"] = queue
+    st.session_state["pending_draft"] = next_draft
+    st.session_state.force_scroll = True
+    return True
+
+
 def _render_draft_card() -> None:
     """可编辑确认卡片：确认后才写入成功气泡。"""
     draft = st.session_state.get("pending_draft")
@@ -666,6 +761,9 @@ def _render_draft_card() -> None:
                 f"{draft.get('aa_people')}人平摊，"
                 f"已为您折算人均 ¥{float(draft.get('aa_per') or 0):g}"
             )
+        if draft.get("warnings"):
+            st.warning("小票识别提醒：" + "；".join(
+                str(w) for w in draft["warnings"] if str(w).strip()))
 
         col1, col2 = st.columns(2)
         with col1:
@@ -727,13 +825,19 @@ def _render_draft_card() -> None:
                 st.session_state.messages.append(
                     {"role": "assistant", "content": content, "type": "success"})
                 st.session_state.pop("pending_draft", None)
+                _advance_ocr_queue()
                 st.session_state.force_scroll = True
                 st.rerun()
 
         if reset:
             st.session_state.pop("pending_draft", None)
-            st.session_state.messages.append(
-                {"role": "assistant", "content": "好的，已放弃本次记录，请重新描述～"})
+            if _advance_ocr_queue():
+                st.session_state.messages.append(
+                    {"role": "assistant",
+                     "content": "已跳过当前这笔，请继续确认小票里的下一笔。"})
+            else:
+                st.session_state.messages.append(
+                    {"role": "assistant", "content": "好的，已放弃本次记录，请重新描述～"})
             st.session_state.force_scroll = True
             st.rerun()
 
@@ -865,11 +969,11 @@ def _real_parse_result(prompt: str) -> dict:
 
 
 def _real_chat_result(prompt: str) -> dict:
-    """真实模式意图分支：预算 / 分析 / 自然语言记账。"""
+    """真实模式意图分支：预算 / 自然语言查账 / 自然语言记账。"""
     if any(keyword in prompt for keyword in ("预算", "超支", "还剩多少")):
         return {"intent": "budget", "reply": _budget_reply()}
-    if any(keyword in prompt for keyword in ("分析", "结构", "统计", "多少")):
-        return {"intent": "analysis", "reply": _analysis_reply()}
+    if _looks_like_query(prompt):
+        return {"intent": "query", "reply": _query_reply(prompt)}
     return _real_parse_result(prompt)
 
 
@@ -969,6 +1073,9 @@ def _respond_receipt(upload=None) -> None:
         image = upload["data"]
         filename = upload.get("name") or "小票.png"
 
+    # 新一轮小票识别开始，清掉上一张小票未确认的队列
+    st.session_state.pop("pending_ocr_queue", None)
+
     message = {
         "role": "user",
         "content": "📷 示例小票" if demo else "📷 小票",
@@ -997,27 +1104,14 @@ def _respond_receipt(upload=None) -> None:
             except Exception as exc:
                 st.error(f"⚠️ {_error_text(exc)}")
                 return
-            items = result.get("items") or []
-            if not items:
+            drafts = _build_ocr_drafts(result)
+            if not drafts:
                 st.error("小票没有识别出可记账的条目，请换一张图片或改用手动录入。")
                 return
-            item = items[0]
-            spent_at = str(item.get("spent_at") or "")
-            date_str = spent_at[:10] if len(spent_at) >= 10 else datetime.date.today().isoformat()
-            draft = _build_draft(
-                float(item.get("amount") or 0),
-                item.get("category") or "其他",
-                item.get("note") or "",
-                "ocr",
-                "收到小票，已识别以下信息，请确认：",
-                direction="expense",
-                raw_input=result.get("raw_text") or "",
-            )
-            draft["date"] = date_str
-            draft["image_path"] = result.get("image_path")
-            draft["confidence"] = item.get("confidence")
-            if len(items) > 1:
-                draft["header"] = f"识别到 {len(items)} 笔，请先确认第 1 笔："
+            for ocr_draft in drafts:
+                ocr_draft["session_id"] = st.session_state.current_session
+            draft = drafts[0]
+            st.session_state["pending_ocr_queue"] = drafts[1:]
 
     draft["session_id"] = st.session_state.current_session
     st.session_state.pending_draft = draft
@@ -1114,7 +1208,7 @@ if selected_session and selected_session != st.session_state.current_session:
 # 用户气泡颜色
 custom_style.inject_bubble_color(st.session_state.get("chat_bubble_color", "#4A7BE8"))
 
-# 模式切换：对话 / 日历 / 统计
+# 模式切换：对话 / 日历 / 统计 / 流水
 view_mode = st.session_state.get("view_mode", "💬 对话")
 last_mode = st.session_state.get("_last_view_mode")
 if last_mode is not None and last_mode != view_mode and view_mode == "💬 对话":
@@ -1134,6 +1228,8 @@ if view_mode == "📅 日历":
         calendar_view.render(records=month_records, year=today.year, month=today.month)
 elif view_mode == "📊 统计":
     stats_view.render()
+elif view_mode == "🧾 流水":
+    transactions_view.render(demo_mode=demo_mode)
 else:
     _render_chat_view()
 

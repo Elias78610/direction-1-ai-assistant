@@ -22,18 +22,17 @@ import config
 from services.api_client import ApiError
 
 # ─────────────────────────────────────────────
-# 固定演示分类（与需求文档约定的 9 个一级类目一致）
+# 固定演示分类（与接口契约 v1 的 8 个一级类目一致）
 # ─────────────────────────────────────────────
 _MOCK_CATEGORIES = [
     {"id": 1, "name": "餐饮", "parent_id": None, "sort_order": 1},
     {"id": 2, "name": "交通", "parent_id": None, "sort_order": 2},
     {"id": 3, "name": "购物", "parent_id": None, "sort_order": 3},
-    {"id": 4, "name": "居家日用", "parent_id": None, "sort_order": 4},
-    {"id": 5, "name": "娱乐休闲", "parent_id": None, "sort_order": 5},
-    {"id": 6, "name": "医疗健康", "parent_id": None, "sort_order": 6},
-    {"id": 7, "name": "学习教育", "parent_id": None, "sort_order": 7},
-    {"id": 8, "name": "人情往来", "parent_id": None, "sort_order": 8},
-    {"id": 9, "name": "其他", "parent_id": None, "sort_order": 9},
+    {"id": 4, "name": "居住", "parent_id": None, "sort_order": 4},
+    {"id": 5, "name": "娱乐", "parent_id": None, "sort_order": 5},
+    {"id": 6, "name": "医疗", "parent_id": None, "sort_order": 6},
+    {"id": 7, "name": "教育", "parent_id": None, "sort_order": 7},
+    {"id": 8, "name": "其他", "parent_id": None, "sort_order": 8},
 ]
 _CAT_NAME = {c["id"]: c["name"] for c in _MOCK_CATEGORIES}
 
