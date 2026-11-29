@@ -448,8 +448,17 @@ def _analysis_reply() -> str:
     )
 
 
+def _looks_like_analysis(prompt: str) -> bool:
+    """判断是否是消费结构 / 排行类分析，这类问题走统计接口。"""
+    keywords = (
+        "分析", "结构", "哪类", "哪种", "最多", "占比",
+        "排行", "消费情况", "支出情况",
+    )
+    return any(keyword in prompt for keyword in keywords)
+
+
 def _looks_like_query(prompt: str) -> bool:
-    """判断聊天问题是否属于查账，而不是记账或预算查询。
+    """判断聊天问题是否属于具体查账，而不是记账或泛泛分析。
 
     只做意图路由；时间范围和类别仍由后端 /api/v1/query 解析。
     """
@@ -458,8 +467,8 @@ def _looks_like_query(prompt: str) -> bool:
         return False
     keywords = (
         "查账", "查询", "查一下", "查下", "花了多少", "花多少",
-        "花费多少", "消费多少", "哪类", "哪种", "最多",
-        "统计", "分析", "消费情况", "支出情况", "开销", "账单",
+        "花费多少", "消费多少", "支出多少", "支出", "多少钱",
+        "统计", "开销", "账单",
     )
     return any(keyword in text for keyword in keywords)
 
@@ -536,11 +545,15 @@ def mock_nlu(text: str) -> dict:
     if any(keyword in prompt for keyword in ("预算", "超支", "还剩多少")):
         return {"intent": "budget", "reply": _budget_reply()}
 
-    # 3) 自然语言查账（时间/类别由后端 /api/v1/query 解析）
+    # 3) 消费结构 / 排行分析
+    if _looks_like_analysis(prompt):
+        return {"intent": "analysis", "reply": _analysis_reply()}
+
+    # 4) 自然语言查账（时间/类别由后端 /api/v1/query 解析）
     if _looks_like_query(prompt):
         return {"intent": "query", "reply": _query_reply(prompt)}
 
-    # 4) 普通记账
+    # 5) 普通记账
     amount = _extract_amount(prompt)
     if amount is not None:
         category = _guess_category(prompt)
@@ -551,7 +564,7 @@ def mock_nlu(text: str) -> dict:
         )
         return {"intent": "record", "draft": draft}
 
-    # 5) 兜底引导
+    # 6) 兜底引导
     return {
         "intent": "help",
         "reply": (
@@ -972,6 +985,8 @@ def _real_chat_result(prompt: str) -> dict:
     """真实模式意图分支：预算 / 自然语言查账 / 自然语言记账。"""
     if any(keyword in prompt for keyword in ("预算", "超支", "还剩多少")):
         return {"intent": "budget", "reply": _budget_reply()}
+    if _looks_like_analysis(prompt):
+        return {"intent": "analysis", "reply": _analysis_reply()}
     if _looks_like_query(prompt):
         return {"intent": "query", "reply": _query_reply(prompt)}
     return _real_parse_result(prompt)

@@ -242,7 +242,7 @@ def delete_transaction(tx_id):
 # ─────────────────────────────────────────────
 
 def ocr_receipt(file_bytes, filename=""):
-    """POST /api/receipts/ocr —— 演示版不真正识别图片，返回固定低置信度草稿。"""
+    """POST /api/receipts/ocr —— 演示版不真正识别图片，返回固定的 v1 多笔结果。"""
     name = (filename or "").lower()
     if not file_bytes:
         raise ApiError(400, "请先选择一张小票图片。")
@@ -251,23 +251,32 @@ def ocr_receipt(file_bytes, filename=""):
     if len(file_bytes) > 10 * 1024 * 1024:
         raise ApiError(400, "图片大小不能超过 10MB。")
     occurred = (date.today() - timedelta(days=1)).isoformat()
+    raw_text = (f"全家便利店 FAMILY MART\n"
+                f"饭团 ¥32.50\n矿泉水 ¥12.50\n"
+                f"实付金额：¥45.00\n"
+                f"时间：{occurred} 08:12:33")
     return {
-        "receipt_id": 1001,
-        "draft": {
-            "amount_cents": 4500,
-            "occurred_at": occurred,
-            "direction": "expense",
-            "category_id": 1,
-            "category_name": "餐饮",
-            "merchant": "全家便利店",
-            "note": "",
-            "confidence": 0.61,
-        },
-        "ocr_raw": (f"全家便利店 FAMILY MART\n"
-                    f"商品合计：¥45.00\n实付金额：¥45.00\n找零：¥0.00\n"
-                    f"收银员：0032\n时间：{occurred} 08:12:33"),
-        "warnings": ["金额识别不确定，请核对"],
-        "duplicate_hint": False,
+        "image_path": "data/uploads/demo/receipt.png",
+        "raw_text": raw_text,
+        "items": [
+            {
+                "amount": "32.50",
+                "category": "餐饮",
+                "spent_at": f"{occurred}T08:12:33",
+                "note": "饭团",
+                "source": "ocr",
+                "confidence": 0.61,
+            },
+            {
+                "amount": "12.50",
+                "category": "餐饮",
+                "spent_at": f"{occurred}T08:12:33",
+                "note": "矿泉水",
+                "source": "ocr",
+                "confidence": 0.58,
+            },
+        ],
+        "warnings": ["部分商品金额识别不确定，请核对"],
     }
 
 
