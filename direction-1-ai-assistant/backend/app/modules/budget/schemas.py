@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 # 路由和 service 共用，避免两处规则不一致。
 MONTH_PATTERN = r"^(19|20)\d{2}-(0[1-9]|1[0-2])$"
 
+BudgetStatus = Literal["normal", "warning", "exceeded"]
+
 
 class BudgetSet(BaseModel):
     """设置月度预算请求。"""
@@ -30,5 +32,25 @@ class BudgetOut(BaseModel):
     spent: Decimal                               # 当月已花
     remaining: Decimal                           # 剩余，超支时为负数
     usage_percent: float                         # 使用率，如 85.6 表示 85.6%
-    status: Literal["normal", "warning", "exceeded"]  # 状态
+    status: BudgetStatus                         # 状态
     message: str                                 # 给前端直接展示的提示文案
+
+
+class CategoryBudgetOut(BaseModel):
+    """单个分类的月度预算与执行情况。"""
+
+    month: str                                   # 预算月份 YYYY-MM
+    category: str                                # 固定消费类别
+    amount: Decimal                              # 该类别预算金额
+    spent: Decimal                               # 该类别当月已花
+    remaining: Decimal                           # 剩余，超支时为负数
+    usage_percent: float                         # 使用率，如 85.6 表示 85.6%
+    status: BudgetStatus                         # 状态
+    message: str                                 # 给前端直接展示的提示文案
+
+
+class CategoryBudgetListOut(BaseModel):
+    """某月已设置的全部分类预算。"""
+
+    month: str
+    items: list[CategoryBudgetOut]

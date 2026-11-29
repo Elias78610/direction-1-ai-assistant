@@ -11,7 +11,7 @@
 | 自然语言记账 + 小票 / 截图 OCR 录入 | 已完成（优先大模型，失败回退规则；OCR 需配置视觉模型，金额结构化待完善） |
 | 消费自动分类与统计 | 统计已完成；自然语言记账支持自动分类，OCR 分类待完善 |
 | 自然语言查账（时间范围 + 类别解析） | 后端已完成；前端聊天入口待接入 |
-| 月度预算设定与超支提醒 | 已完成（后端 + 前端页面） |
+| 月度预算设定与超支提醒 | 后端已完成总预算 + 分类预算；前端分类预算页面待接入 |
 | 账目管理 | 后端 CRUD 已完成；前端编辑 / 删除入口待接入 |
 | 环境搭建（前后端 + MySQL + Docker） | 已完成 |
 | 后端回归测试 | 已完成 50 条（pytest + 内存 SQLite） |
@@ -150,5 +150,5 @@ docker compose up -d --build
 | 自然语言解析 / 入库 | `POST /api/v1/expenses/parse`、`POST /api/v1/expenses` |
 | 小票 OCR | `POST /api/v1/receipts/ocr` |
 | 自然语言查账 | `POST /api/v1/query`（后端已实现，前端聊天入口待接入） |
-| 流水 / 预算 | `GET /api/v1/expenses`、`GET/PUT /api/v1/budgets/{month}` |
+| 流水 / 预算 | `GET /api/v1/expenses`、`GET/PUT/DELETE /api/v1/budgets/{month}`、`GET/PUT/DELETE /api/v1/budgets/{month}/categories[/{category}]` |
 | 统计 | `GET /api/v1/stats/summary`、`GET /api/v1/stats/categories`、`GET /api/v1/stats/trend` |

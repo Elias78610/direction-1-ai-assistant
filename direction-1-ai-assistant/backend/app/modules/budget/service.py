@@ -7,9 +7,15 @@ from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.common.categories import CATEGORIES
 from app.core.exceptions import AppException
 from app.modules.budget.repository import BudgetRepository
-from app.modules.budget.schemas import MONTH_PATTERN, BudgetOut
+from app.modules.budget.schemas import (
+    MONTH_PATTERN,
+    BudgetOut,
+    CategoryBudgetListOut,
+    CategoryBudgetOut,
+)
 
 # 使用率达到 80% 进入预警；超过 100% 才算超支
 WARNING_RATIO = Decimal("0.8")
@@ -70,6 +76,91 @@ class BudgetService:
         self.db.commit()
         return True
 
+    def set_category_budget(
+        self, month: str, category: str, amount: Decimal
+    ) -> CategoryBudgetOut:
+        """设置某月某个类别的预算，重复设置视为更新。"""
+        self._month_range(month)
+        category = self._validate_category(category)
+
+        budget = self.repo.get_category_budget(month, category)
+        if budget is None:
+            # 与总预算相同的并发处理：唯一索引冲突后回滚并改为更新
+            self.repo.create_category_budget(month, category, amount)
+            try:
+                self.db.commit()
+            except IntegrityError:
+                self.db.rollback()
+                budget = self.repo.get_category_budget(month, category)
+                if budget is None:
+                    raise
+                logger.info(
+                    "分类预算并发写入冲突，已转为更新：month=%s category=%s",
+                    month, category,
+                )
+                self.repo.update_category_budget(budget, amount)
+                self.db.commit()
+        else:
+            self.repo.update_category_budget(budget, amount)
+            self.db.commit()
+
+        result = self.get_category_status(month, category)
+        assert result is not None
+        return result
+
+    def delete_category_budget(self, month: str, category: str) -> bool:
+        """取消分类预算：成功返回 True，未设置返回 False。"""
+        self._month_range(month)
+        category = self._validate_category(category)
+
+        budget = self.repo.get_category_budget(month, category)
+        if budget is None:
+            return False
+        self.repo.delete_category_budget(budget)
+        self.db.commit()
+        return True
+
+    def get_category_status(
+        self, month: str, category: str
+    ) -> CategoryBudgetOut | None:
+        """查询单个分类预算与执行情况，未设置返回 None。"""
+        self._month_range(month)
+        category = self._validate_category(category)
+
+        budget = self.repo.get_category_budget(month, category)
+        if budget is None:
+            return None
+
+        start, end = self._month_range(month)
+        spent = self.repo.sum_spent(start, end, category)
+        fields = self._status_fields(budget.amount, spent, f"本月{category}")
+        return CategoryBudgetOut(
+            month=month,
+            category=category,
+            amount=budget.amount,
+            spent=spent,
+            **fields,
+        )
+
+    def list_category_status(self, month: str) -> CategoryBudgetListOut:
+        """查询某月已设置的全部分类预算与执行情况。"""
+        start, end = self._month_range(month)
+        items: list[CategoryBudgetOut] = []
+        for budget in self.repo.list_category_budgets(month):
+            spent = self.repo.sum_spent(start, end, budget.category)
+            fields = self._status_fields(
+                budget.amount, spent, f"本月{budget.category}")
+            items.append(
+                CategoryBudgetOut(
+                    month=month,
+                    category=budget.category,
+                    amount=budget.amount,
+                    spent=spent,
+                    **fields,
+                )
+            )
+        return CategoryBudgetListOut(month=month, items=items)
+
     def get_status(self, month: str) -> BudgetOut | None:
         """查询预算与执行情况，未设置预算返回 None。"""
         budget = self.repo.get(month)
@@ -80,32 +171,52 @@ class BudgetService:
         start, end = self._month_range(month)
         spent = self.repo.sum_spent(start, end)
         amount = budget.amount
-        remaining = amount - spent
-        # 使用率保留两位小数，避免前端看到 85.59999
-        usage = (spent / amount * 100).quantize(PERCENT, rounding=ROUND_HALF_UP)
-
-        if spent > amount:
-            # 超出预算：remaining 为负数，取反后展示超支金额
-            status = "exceeded"
-            message = f"本月已超支 {(-remaining):.2f} 元"
-        elif spent >= amount * WARNING_RATIO:
-            # 使用率达到 80%，但还没超过预算
-            status = "warning"
-            message = f"本月预算已使用 {usage:.2f}%，注意控制支出"
-        else:
-            # 使用率低于 80%
-            status = "normal"
-            message = f"本月预算剩余 {remaining:.2f} 元"
+        fields = self._status_fields(amount, spent, "本月")
 
         return BudgetOut(
             month=month,
             amount=amount,
             spent=spent,
-            remaining=remaining,
-            usage_percent=float(usage),
-            status=status,
-            message=message,
+            **fields,
         )
+
+    @staticmethod
+    def _status_fields(
+        amount: Decimal, spent: Decimal, label: str
+    ) -> dict:
+        """按金额、支出和展示名称计算剩余、使用率、状态与提示文案。"""
+        remaining = amount - spent
+        # 使用率保留两位小数，避免前端看到 85.59999
+        usage = (spent / amount * 100).quantize(PERCENT, rounding=ROUND_HALF_UP)
+
+        if spent > amount:
+            status = "exceeded"
+            message = f"{label}已超支 {(-remaining):.2f} 元"
+        elif spent >= amount * WARNING_RATIO:
+            status = "warning"
+            message = f"{label}预算已使用 {usage:.2f}%，注意控制支出"
+        else:
+            status = "normal"
+            message = f"{label}预算剩余 {remaining:.2f} 元"
+
+        return {
+            "remaining": remaining,
+            "usage_percent": float(usage),
+            "status": status,
+            "message": message,
+        }
+
+    @staticmethod
+    def _validate_category(category: str) -> str:
+        """类别必须来自固定列表，返回去除首尾空白后的名称。"""
+        candidate = str(category).strip()
+        if candidate not in CATEGORIES:
+            raise AppException(
+                code="BAD_REQUEST",
+                message=f"类别必须是以下之一：{'、'.join(CATEGORIES)}",
+                status_code=400,
+            )
+        return candidate
 
     @staticmethod
     def _month_range(month: str) -> tuple[datetime, datetime]:

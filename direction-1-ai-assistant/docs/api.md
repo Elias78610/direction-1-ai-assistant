@@ -368,21 +368,25 @@ GET /api/v1/stats/trend?start=2026-11-01&end=2026-11-30&granularity=day
 
 ### 4.1 预算
 
-状态：已实现（2026-11-25）。
+状态：已实现（总预算 2026-11-25；分类预算 2026-11-29）。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `PUT` | `/api/v1/budgets/{month}` | 设置或更新某月预算 |
-| `GET` | `/api/v1/budgets/{month}` | 查询预算与执行情况 |
-| `DELETE` | `/api/v1/budgets/{month}` | 取消某月预算，成功 `204`，未设置返回 `404` |
+| `PUT` | `/api/v1/budgets/{month}` | 设置或更新某月总预算 |
+| `GET` | `/api/v1/budgets/{month}` | 查询总预算与执行情况 |
+| `DELETE` | `/api/v1/budgets/{month}` | 取消某月总预算，成功 `204`，未设置返回 `404` |
+| `GET` | `/api/v1/budgets/{month}/categories` | 查询该月已设置的分类预算列表 |
+| `PUT` | `/api/v1/budgets/{month}/categories/{category}` | 设置或更新某个分类预算 |
+| `GET` | `/api/v1/budgets/{month}/categories/{category}` | 查询单个分类预算，未设置返回 `404` |
+| `DELETE` | `/api/v1/budgets/{month}/categories/{category}` | 取消分类预算，成功 `204`，未设置返回 `404` |
 
-设置请求：
+设置请求（总预算和分类预算相同）：
 
 ```json
 {"amount": "1000.00"}
 ```
 
-成功返回：
+总预算成功返回：
 
 ```json
 {
@@ -396,14 +400,36 @@ GET /api/v1/stats/trend?start=2026-11-01&end=2026-11-30&granularity=day
 }
 ```
 
+分类预算列表返回：
+
+```json
+{
+  "month": "2026-11",
+  "items": [
+    {
+      "month": "2026-11",
+      "category": "餐饮",
+      "amount": "300.00",
+      "spent": "250.00",
+      "remaining": "50.00",
+      "usage_percent": 83.33,
+      "status": "warning",
+      "message": "本月餐饮预算已使用 83.33%，注意控制支出"
+    }
+  ]
+}
+```
+
 规则：
 
-- 仅月度总预算，不做分类预算
+- 总预算和分类预算互相独立，可以同时设置，不强制分类预算之和 ≤ 总预算
+- 分类必须是固定 8 类之一；路径中的中文类别由客户端做 URL 编码
+- 分类预算列表只返回已设置的分类，未设置的类别不出现
 - `status`：`normal` / `warning`（≥80%）/ `exceeded`（超支）
 - 超支时 `remaining` 为负数
 - 未设置预算返回 `404 NOT_FOUND`
 - 预算金额必须 > 0，两位小数
-- 取消预算使用 `DELETE /api/v1/budgets/{month}`，不要传 `amount=0`
+- 取消预算使用 `DELETE`，不要传 `amount=0`
 
 ### 4.2 自然语言记账
 
@@ -541,9 +567,10 @@ Content-Type: multipart/form-data
 | `GET /api/stats/category` | `GET /api/v1/stats/categories` | 路径；参数改为 `start/end`；字段 `category`、`amount`、`ratio` |
 | `GET /api/stats/monthly?months=` | `GET /api/v1/stats/trend?granularity=month` | 路径；时间范围参数；`points` 结构 |
 | `POST /api/query` | `POST /api/v1/query` | 补 `/v1`；响应结构按 4.3 |
-| `GET /api/budgets?month=` | `GET /api/v1/budgets/{month}` | 路径参数；仅总预算，无分类预算 |
+| `GET /api/budgets?month=` | `GET /api/v1/budgets/{month}` | 路径参数；总预算 |
 | `PUT /api/budgets` | `PUT /api/v1/budgets/{month}` | 路径参数；请求体 `{amount}` |
 | `GET /api/budgets/status` | 合并到 `GET /api/v1/budgets/{month}` | 不再单独提供状态接口 |
+| 无 | `GET/PUT/DELETE /api/v1/budgets/{month}/categories[/{category}]` | 新增分类预算；前端页面待接入 |
 | `POST /api/voice/transcribe` | 未规划 | 本期不实现 |
 
 ## 6. 待双方确认的分歧
@@ -553,7 +580,7 @@ Content-Type: multipart/form-data
 | 是否支持收入 | 只记支出 | 增加 `direction = expense/income` | 本期只做支出，收入以后扩展 |
 | 金额单位 | 元字符串 | 整数分 `amount_cents` | 元字符串，避免前端重复换算 |
 | 类别标识 | 中文名称 | 类别 ID + 名称 | 名称，类别固定且数量少 |
-| 预算粒度 | 月度总额 | 总额 + 分类预算 | 先总额，分类预算以后扩展 |
+| 预算粒度 | 月度总预算 + 分类预算 | 仅总预算 | 已支持两者，互相独立 |
 | 商户字段 | 无 | 增加 `merchant` | 暂不增加，可写进备注 |
 
 以上任一项确认变更后，需要同时修改本文档、后端模型与接口、前端调用，不能只改一侧。

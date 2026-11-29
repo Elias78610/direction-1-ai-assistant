@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import NotFoundError
 from app.db.session import get_db
 from app.modules.budget.repository import BudgetRepository
-from app.modules.budget.schemas import MONTH_PATTERN, BudgetOut, BudgetSet
+from app.modules.budget.schemas import (
+    MONTH_PATTERN,
+    BudgetOut,
+    BudgetSet,
+    CategoryBudgetListOut,
+    CategoryBudgetOut,
+)
 from app.modules.budget.service import BudgetService
 
 router = APIRouter(prefix="/budgets", tags=["预算"])
@@ -18,6 +24,15 @@ MonthPath = Annotated[
     Path(
         pattern=MONTH_PATTERN,
         description="预算月份，格式 YYYY-MM，年份范围 1900-2099",
+    ),
+]
+
+CategoryPath = Annotated[
+    str,
+    Path(
+        min_length=1,
+        max_length=50,
+        description="固定消费类别，如餐饮、交通、购物",
     ),
 ]
 
@@ -57,3 +72,63 @@ def delete_budget(
     """取消某月预算，未设置预算返回 404。"""
     if not service.delete_budget(month):
         raise NotFoundError("该月未设置预算")
+
+
+@router.get(
+    "/{month}/categories",
+    response_model=CategoryBudgetListOut,
+    summary="查询分类预算列表",
+)
+def list_category_budgets(
+    month: MonthPath,
+    service: Annotated[BudgetService, Depends(get_service)],
+):
+    """查询某月已设置的全部分类预算，未设置的类别不出现在列表里。"""
+    return service.list_category_status(month)
+
+
+@router.put(
+    "/{month}/categories/{category}",
+    response_model=CategoryBudgetOut,
+    summary="设置或修改分类预算",
+)
+def set_category_budget(
+    month: MonthPath,
+    category: CategoryPath,
+    data: BudgetSet,
+    service: Annotated[BudgetService, Depends(get_service)],
+):
+    """按月、按类别设置预算，重复设置视为更新。"""
+    return service.set_category_budget(month, category, data.amount)
+
+
+@router.get(
+    "/{month}/categories/{category}",
+    response_model=CategoryBudgetOut,
+    summary="查询单个分类预算",
+)
+def get_category_budget(
+    month: MonthPath,
+    category: CategoryPath,
+    service: Annotated[BudgetService, Depends(get_service)],
+):
+    """查询某月某个类别的预算与执行情况，未设置返回 404。"""
+    result = service.get_category_status(month, category)
+    if result is None:
+        raise NotFoundError("该月未设置该分类预算")
+    return result
+
+
+@router.delete(
+    "/{month}/categories/{category}",
+    status_code=204,
+    summary="取消分类预算",
+)
+def delete_category_budget(
+    month: MonthPath,
+    category: CategoryPath,
+    service: Annotated[BudgetService, Depends(get_service)],
+) -> None:
+    """取消某月某个类别的预算，未设置返回 404。"""
+    if not service.delete_category_budget(month, category):
+        raise NotFoundError("该月未设置该分类预算")
