@@ -4,17 +4,19 @@
 
 > 2026 GDUF AI Studio 考核 · 方向一（个人记账与消费分析 AI 助手）
 
-## 功能规划
+## 功能状态
 
 | 功能 | 状态 |
 |---|---|
-| 自然语言记账 + 小票 / 截图 OCR 录入 | 待开发 |
-| 消费自动分类与统计 | 统计接口已完成（2026-11-25），自动分类待接入 NLP |
-| 自然语言查账（时间范围 + 类别解析） | 待开发 |
+| 自然语言记账 + 小票 / 截图 OCR 录入 | 已完成（优先大模型，失败回退规则；OCR 需配置视觉模型，金额结构化待完善） |
+| 消费自动分类与统计 | 统计已完成；自然语言记账支持自动分类，OCR 分类待完善 |
+| 自然语言查账（时间范围 + 类别解析） | 后端已完成；前端聊天入口待接入 |
 | 月度预算设定与超支提醒 | 已完成（后端 + 前端页面） |
+| 账目管理 | 后端 CRUD 已完成；前端编辑 / 删除入口待接入 |
 | 环境搭建（前后端 + MySQL + Docker） | 已完成 |
+| 后端回归测试 | 已完成 50 条（pytest + 内存 SQLite） |
 
-考核要求与交付清单见 [docs/assessment-direction-1.md](direction-1-ai-assistant/docs/assessment-direction-1.md)。
+接口契约见 [docs/api.md](direction-1-ai-assistant/docs/api.md)。
 
 ## 技术栈
 
@@ -23,7 +25,7 @@
 | 前端 | Streamlit |
 | 后端 | FastAPI + Uvicorn，SQLAlchemy 2.x |
 | 数据库 | MySQL 8.0（utf8mb4） |
-| AI 能力 | LangChain，OpenAI 兼容接口（DeepSeek / 通义 / 智谱等），支持小票 OCR 识别 |
+| AI 能力 | OpenAI 兼容接口（DeepSeek 文本 / 通义多模态 OCR）；LangChain 依赖已预留 |
 | 依赖管理 | uv（Python 3.12，锁文件锁定版本） |
 | 部署 | Docker Compose |
 
@@ -36,7 +38,7 @@
 Streamlit 前端 (:8501)
   │ HTTP（容器内网 backend:8000）
   ▼
-FastAPI 后端 (:8000) ── LangChain ──► LLM / OCR 服务（OpenAI 兼容接口）
+FastAPI 后端 (:8000) ── OpenAI 兼容接口 ──► LLM / 多模态 OCR 服务
   │
   ▼
 MySQL 8.0 (:3306，主机映射 13306)
@@ -52,22 +54,20 @@ MySQL 8.0 (:3306，主机映射 13306)
     ├── .env.example              # 环境变量模板（复制为 .env 后填写）
     ├── docs/
     │   ├── api.md                # 前后端接口契约（唯一约定）
-    │   ├── development.md        # 开发环境与常用命令
-    │   └── assessment-direction-1.md  # 考核说明（归档）
+    │   └── development.md        # 开发环境与常用命令
     ├── backend/                  # FastAPI 服务，uv 管理依赖
     │   ├── Dockerfile
     │   ├── tests/                # pytest 回归测试（内存 SQLite）
     │   └── app/
     │       ├── main.py           # 应用入口与健康检查
-    │       ├── core/             # 配置、异常、日志、参数校验
+    │       ├── core/             # 配置、异常、日志、参数校验、LLM 客户端
     │       ├── db/session.py     # 数据库连接
-    │       └── modules/          # 业务模块（账目、统计、预算）
+    │       └── modules/          # 业务模块（账目、统计、预算、查账、OCR）
     ├── frontend/                 # Streamlit 前端，uv 管理依赖
     │   ├── Dockerfile
     │   ├── app.py                # 页面入口
     │   ├── config.py             # 后端地址与常量
-    │   ├── components/           # 侧边栏、图表、确认卡片等组件
-    │   ├── sections/             # 记账、查账、统计、预算、OCR 页面
+    │   ├── components/           # 侧边栏、图表等组件
     │   ├── services/             # 接口封装与演示数据
     │   └── docs/                 # 前端部署与接口说明
     └── data/uploads/             # 小票 / 截图上传目录
@@ -97,9 +97,14 @@ docker compose up -d --build
 |---|---|
 | `MYSQL_*` | 数据库账号、密码、库名、主机映射端口 |
 | `DATABASE_URL` | 后端连接串（容器内由 compose 自动覆盖为 mysql 服务地址） |
-| `LLM_API_KEY` / `LLM_API_BASE` / `LLM_MODEL` | OpenAI 兼容接口的密钥、地址与模型名 |
-| `VISION_API_KEY` 等 | 小票 OCR 识别服务配置 |
+| `LLM_API_KEY` / `LLM_API_BASE` / `LLM_MODEL` | 文本模型；默认 DeepSeek `deepseek-chat`，也可用通义 `qwen-plus` |
+| `VISION_API_KEY` / `VISION_API_BASE` / `VISION_MODEL` | 小票 OCR 视觉模型；推荐通义 `qwen3-vl-plus`，Base 为 `https://dashscope.aliyuncs.com/compatible-mode/v1` |
 | `CORS_ORIGINS` | 允许跨域的前端地址，多个用逗号分隔 |
+
+模型选择注意：
+
+- `VISION_MODEL` 必须是支持图片输入的模型，纯文本模型不能做 OCR
+- 未配置模型时，自然语言记账/查账会回退规则，OCR 返回 503 并降级手动录入
 
 **不要提交 `.env` 或任何真实 API Key。** 仓库只包含 `.env.example` 模板。
 
@@ -117,14 +122,13 @@ docker compose up -d --build
 
 ## 提交方式
 
-- 公开仓库地址：待填写
+- 公开仓库地址：https://github.com/Elias78610/direction-1-ai-assistant
 - 提交方式与截止时间：以官方考核通知为准
 
 ## 项目文档
 
 - 接口契约：[docs/api.md](direction-1-ai-assistant/docs/api.md)
 - 开发环境说明：[docs/development.md](direction-1-ai-assistant/docs/development.md)
-- 考核说明：[docs/assessment-direction-1.md](direction-1-ai-assistant/docs/assessment-direction-1.md)
 
 ---
 
@@ -145,5 +149,6 @@ docker compose up -d --build
 | 健康检查 / 分类 | `GET /health`、`GET /api/v1/categories` |
 | 自然语言解析 / 入库 | `POST /api/v1/expenses/parse`、`POST /api/v1/expenses` |
 | 小票 OCR | `POST /api/v1/receipts/ocr` |
+| 自然语言查账 | `POST /api/v1/query`（后端已实现，前端聊天入口待接入） |
 | 流水 / 预算 | `GET /api/v1/expenses`、`GET/PUT /api/v1/budgets/{month}` |
 | 统计 | `GET /api/v1/stats/summary`、`GET /api/v1/stats/categories`、`GET /api/v1/stats/trend` |
