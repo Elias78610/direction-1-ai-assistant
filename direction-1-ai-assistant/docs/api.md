@@ -1,7 +1,7 @@
 # 接口契约 v1
 
 > 状态：v1 已生效（2026-11-24）
-> 最后更新：2026-11-25  
+> 最后更新：2026-11-30  
 > 适用范围：前后端联调、Mock 替换、接口评审
 
 本文档是前后端唯一的接口约定。代码与文档不一致时，以本文档为准，并同步修正代码。
@@ -364,7 +364,7 @@ GET /api/v1/stats/trend?start=2026-11-01&end=2026-11-30&granularity=day
 
 ## 4. 规划接口
 
-以下接口部分已实现，各节标题下标注状态；未实现的先约定结构，前端按此开发，后端以 `/openapi.json` 核对。
+以下接口均已实现；字段与状态码以本节和运行中的 `/openapi.json` 为准。
 
 ### 4.1 预算
 
@@ -396,7 +396,7 @@ GET /api/v1/stats/trend?start=2026-11-01&end=2026-11-30&granularity=day
   "remaining": "179.50",
   "usage_percent": 82.05,
   "status": "warning",
-  "message": "本月预算已使用 82%，剩余 179.50 元"
+  "message": "本月预算已使用 82.05%，注意控制支出"
 }
 ```
 
@@ -459,7 +459,8 @@ POST /api/v1/expenses/parse
   "note": "午饭",
   "source": "nlp",
   "raw_text": "昨天午饭花了 25",
-  "confidence": 0.92
+  "confidence": 0.92,
+  "message": null
 }
 ```
 
@@ -546,48 +547,33 @@ Content-Type: multipart/form-data
 
 - 一张小票可能识别出多笔，`items` 为数组
 - 每笔都需要用户确认后再入库
-- 确认入库时调用 `POST /api/v1/expenses`，可选携带 `image_path`（OCR 接口返回的路径）；后端校验路径必须位于 `data/uploads/` 下
+- 确认入库时调用 `POST /api/v1/expenses`，`source=ocr` 时必须携带 `image_path`（OCR 接口返回的路径）；后端校验路径必须位于 `data/uploads/` 下
 - 识别失败返回 `400` 或 `503`，前端降级为手动录入
 
-## 5. 前端原型调用与契约差异
+## 5. 前端调用
 
-前端 Mock 原型保存在远程分支 `feat/frontend-ledger-ui`，该分支尚未合入 `main`（此前的合并已撤回）。`main` 目前不包含前端代码，联调以本文档为准。
+前端代码已合入 `main`，位于 `frontend/`，统一通过 `frontend/services/api_client.py` 调用 `/api/v1`，不再维护第二套 Mock 契约。
 
-原型调用路径与本文档不一致，接入后端时需要修改如下：
+- 接口路径常量集中在 `frontend/config.py` 的 `PATH_*`
+- 请求字段与响应解析集中在 `frontend/services/api_client.py`
+- 接口字段以本文档和运行中的 `/openapi.json` 为准
+- 历史 Mock 原型对照表已移除，避免与当前 v1 契约混淆
 
-| 前端原型当前调用 | v1 契约 | 需要修改 |
-|---|---|---|
-| `GET /api/categories` | `GET /api/v1/categories` | 补 `/v1` |
-| `POST /api/transactions` | `POST /api/v1/expenses` | 路径；`amount_cents` → `amount`（元字符串）；`occurred_at` → `spent_at`；`category_id` → `category`（中文名）；`source` 的 text/receipt/manual 改为 manual/nlp/ocr；去掉 `direction`、`merchant` |
-| `GET /api/transactions` | `GET /api/v1/expenses` | 路径；`start_date/end_date` → `start/end`；`category_id` → `category`；响应 `{transactions,total}` → `{total,items}` |
-| `PUT/DELETE /api/transactions/{id}` | `/api/v1/expenses/{id}` | 路径；删除成功为 `204` |
-| `POST /api/transactions/parse` | `POST /api/v1/expenses/parse` | 路径；响应结构调整为扁平账目字段 |
-| `POST /api/receipts/ocr` | `POST /api/v1/receipts/ocr` | 路径；上传字段仍为 `file` |
-| `GET /api/stats/summary?month=` | `GET /api/v1/stats/summary?start&end` | 路径；月份参数改为时间范围；金额元字符串；不再返回 `income_cents`、`balance_cents` 等收入字段 |
-| `GET /api/stats/category` | `GET /api/v1/stats/categories` | 路径；参数改为 `start/end`；字段 `category`、`amount`、`ratio` |
-| `GET /api/stats/monthly?months=` | `GET /api/v1/stats/trend?granularity=month` | 路径；时间范围参数；`points` 结构 |
-| `POST /api/query` | `POST /api/v1/query` | 补 `/v1`；响应结构按 4.3 |
-| `GET /api/budgets?month=` | `GET /api/v1/budgets/{month}` | 路径参数；总预算 |
-| `PUT /api/budgets` | `PUT /api/v1/budgets/{month}` | 路径参数；请求体 `{amount}` |
-| `GET /api/budgets/status` | 合并到 `GET /api/v1/budgets/{month}` | 不再单独提供状态接口 |
-| 无 | `GET/PUT/DELETE /api/v1/budgets/{month}/categories[/{category}]` | 新增分类预算；前端页面待接入 |
-| `POST /api/voice/transcribe` | 未规划 | 本期不实现 |
+## 6. 已确定的契约口径
 
-## 6. 待双方确认的分歧
+| 项 | 当前约定 |
+|---|---|
+| 收支方向 | 只记支出，暂不支持收入 |
+| 金额单位 | 元字符串，固定两位小数 |
+| 类别标识 | 中文名称，固定 8 类 |
+| 预算粒度 | 月度总预算 + 分类预算，两者互相独立 |
+| 商户字段 | 不单独存储，可写入备注 |
 
-| 分歧 | 当前契约 | 备选 | 建议 |
-|---|---|---|---|
-| 是否支持收入 | 只记支出 | 增加 `direction = expense/income` | 本期只做支出，收入以后扩展 |
-| 金额单位 | 元字符串 | 整数分 `amount_cents` | 元字符串，避免前端重复换算 |
-| 类别标识 | 中文名称 | 类别 ID + 名称 | 名称，类别固定且数量少 |
-| 预算粒度 | 月度总预算 + 分类预算 | 仅总预算 | 已支持两者，互相独立 |
-| 商户字段 | 无 | 增加 `merchant` | 暂不增加，可写进备注 |
-
-以上任一项确认变更后，需要同时修改本文档、后端模型与接口、前端调用，不能只改一侧。
+以上口径如需变更，必须同时修改本文档、后端模型与接口、前端调用，不能只改一侧。
 
 ## 7. 变更流程
 
 1. 修改契约先提 PR，同一 PR 内更新本文档
 2. 后端实现后，用 `/openapi.json` 核对字段与状态码
-3. 前端 Mock 切换顺序：类别 → 账目 CRUD → 统计 → 预算 → NLP / OCR
+3. 前端新增接口时，先补 `config.PATH_*` 与 `services/api_client.py`，再改页面
 4. 联调发现不一致时，以本文档为准，修正代码而不是口头约定
