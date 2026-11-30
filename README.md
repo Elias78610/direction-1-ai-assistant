@@ -10,11 +10,11 @@
 |---|---|
 | 自然语言记账 + 小票 / 截图 OCR 录入 | 已完成（优先大模型，失败回退规则；OCR 需配置视觉模型，金额结构化待完善） |
 | 消费自动分类与统计 | 统计已完成；自然语言记账支持自动分类，OCR 分类待完善 |
-| 自然语言查账（时间范围 + 类别解析） | 后端已完成；前端聊天入口待接入 |
+| 自然语言查账（时间范围 + 类别解析） | 已完成（后端接口 + 前端流水页 / 聊天入口） |
 | 月度预算设定与超支提醒 | 后端已完成总预算 + 分类预算；前端分类预算页面待接入 |
-| 账目管理 | 后端 CRUD 已完成；前端编辑 / 删除入口待接入 |
+| 账目管理 | 已完成（后端 CRUD + 前端流水编辑 / 删除） |
 | 环境搭建（前后端 + MySQL + Docker） | 已完成 |
-| 后端回归测试 | 已完成 50 条（pytest + 内存 SQLite） |
+| 后端回归测试 | 已完成 74 条（pytest + 内存 SQLite） |
 
 接口契约见 [docs/api.md](direction-1-ai-assistant/docs/api.md)。
 
@@ -135,7 +135,7 @@ docker compose up -d --build
 ## 前端模块
 
 - 代码位于 `direction-1-ai-assistant/frontend/`，基于 **Streamlit**
-- 功能：自然语言记账、小票 OCR 上传、手动补录、确认卡片、日历视图、统计图表、预算提醒
+- 功能：自然语言记账、小票 OCR 上传（多笔确认）、手动补录、确认卡片、日历视图、统计图表、预算提醒、自然语言查账、流水筛选 / 编辑 / 删除
 - 演示模式：设置 `LEDGER_DEMO_MODE=1` 时使用内置 Mock 数据；关闭后按接口契约调用后端
 - 后端地址：容器内由 `BACKEND_URL` 注入（`http://backend:8000`），本地可用 `LEDGER_API_BASE_URL` 覆盖
 - 接口契约：[docs/api.md](direction-1-ai-assistant/docs/api.md)
@@ -149,6 +149,7 @@ docker compose up -d --build
 | 健康检查 / 分类 | `GET /health`、`GET /api/v1/categories` |
 | 自然语言解析 / 入库 | `POST /api/v1/expenses/parse`、`POST /api/v1/expenses` |
 | 小票 OCR | `POST /api/v1/receipts/ocr` |
-| 自然语言查账 | `POST /api/v1/query`（后端已实现，前端聊天入口待接入） |
-| 流水 / 预算 | `GET /api/v1/expenses`、`GET/PUT/DELETE /api/v1/budgets/{month}`、`GET/PUT/DELETE /api/v1/budgets/{month}/categories[/{category}]` |
+| 自然语言查账 | `POST /api/v1/query` |
+| 流水 / 预算 | `GET /api/v1/expenses`、`GET/PUT/DELETE /api/v1/budgets/{month}` |
+| 分类预算 | 后端已提供 `GET/PUT/DELETE /api/v1/budgets/{month}/categories[/{category}]`，前端待接入 |
 | 统计 | `GET /api/v1/stats/summary`、`GET /api/v1/stats/categories`、`GET /api/v1/stats/trend` |
