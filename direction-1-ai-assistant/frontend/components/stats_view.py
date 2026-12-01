@@ -19,8 +19,10 @@
 import plotly.graph_objects as go
 import streamlit as st
 
+from components import category_budget
 from services import api_client
-from utils import month_range, shift_month_key, to_error_message
+from utils import (current_month_key, month_range, shift_month_key,
+                   to_error_message)
 
 # 当前演示月份（前端 Mock 固定为 2026 年 11 月）
 CURRENT_MONTH = "2026-11"
@@ -431,6 +433,11 @@ def render() -> None:
         '</div>',
         unsafe_allow_html=True,
     )
+
+    # ── 分类预算汇总卡片 + 各分类进度（数据来自分类预算接口）──
+    # 预算卡片固定展示「当前自然月」的执行情况：统计页月份选择器用于历史图表，
+    # 预算设置也以当前月为主，两者口径保持一致；新增账单后 rerun 会重新请求。
+    category_budget.render_overview(current_month_key())
 
     # ── 双图：分类占比 / 近 6 个月趋势 ──
     left, right = st.columns(2, gap="large")
