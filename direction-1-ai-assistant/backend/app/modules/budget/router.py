@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundError
@@ -82,9 +82,13 @@ def delete_budget(
 def list_category_budgets(
     month: MonthPath,
     service: Annotated[BudgetService, Depends(get_service)],
+    include_all: Annotated[
+        bool,
+        Query(description="是否返回全部固定类别；未设置预算的类别金额为 0"),
+    ] = False,
 ):
-    """查询某月已设置的全部分类预算，未设置的类别不出现在列表里。"""
-    return service.list_category_status(month)
+    """查询某月分类预算列表与汇总；include_all 控制是否包含未设置类别。"""
+    return service.list_category_status(month, include_all=include_all)
 
 
 @router.put(

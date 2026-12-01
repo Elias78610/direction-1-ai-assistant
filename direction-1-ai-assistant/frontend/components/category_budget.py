@@ -272,7 +272,8 @@ def render_settings(demo_mode: bool = True) -> None:
         for name, item in items_by_category.items():
             amount_value = _money(item.get("amount"))
             spent_value = _money(item.get("spent"))
-            flag = "🔴" if item.get("exceeded") else "•"
+            flag = ("🔴" if item.get("exceeded")
+                    or item.get("status") == "exceeded" else "•")
             lines.append(
                 f"{flag} {html.escape(str(name))} "
                 f"{_yuan_text(spent_value)} / {_yuan_text(amount_value)}")

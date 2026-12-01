@@ -621,15 +621,18 @@ def fetch_category_budgets(month, include_all=False):
 
 
 def create_category_budget(month, category, amount):
-    """POST /api/v1/budgets/{month}/categories —— 新增分类预算。"""
+    """PUT /api/v1/budgets/{month}/categories/{category} —— 新增分类预算。
+
+    后端 PUT 是 upsert，新增和修改共用同一个接口。
+    """
     if not category:
         raise ApiError(422, "请选择支出分类。")
     amount_text = _amount_str(amount)
     if is_demo_mode():
         return _demo_api().create_category_budget(month, category, amount_text)
-    return _request(
-        "POST", config.PATH_BUDGET_CATEGORIES.format(month=month),
-        json={"category": str(category), "amount": amount_text})
+    path = config.PATH_BUDGET_CATEGORY_ITEM.format(
+        month=month, category=quote(str(category), safe=""))
+    return _request("PUT", path, json={"amount": amount_text})
 
 
 def update_category_budget(month, category, amount):

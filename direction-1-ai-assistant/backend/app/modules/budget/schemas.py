@@ -47,10 +47,26 @@ class CategoryBudgetOut(BaseModel):
     usage_percent: float                         # 使用率，如 85.6 表示 85.6%
     status: BudgetStatus                         # 状态
     message: str                                 # 给前端直接展示的提示文案
+    exceeded: bool = False                       # 是否已超过预算
+
+
+class CategoryBudgetSummaryOut(BaseModel):
+    """分类预算汇总，供统计页卡片展示。"""
+
+    month: str
+    total_budget: Decimal                        # 已设置分类预算之和
+    total_spent: Decimal                         # 已设置预算分类的支出之和
+    remaining: Decimal                           # 剩余，超支时为负数
+    usage_percent: float                         # 使用率
+    status: BudgetStatus                         # 汇总状态
+    category_count: int                          # 已设置预算的分类数
+    exceeded_count: int                          # 超支分类数
+    unbudgeted_spent: Decimal                    # 未设置预算分类的支出
 
 
 class CategoryBudgetListOut(BaseModel):
-    """某月已设置的全部分类预算。"""
+    """某月分类预算列表与汇总。"""
 
     month: str
+    summary: CategoryBudgetSummaryOut
     items: list[CategoryBudgetOut]

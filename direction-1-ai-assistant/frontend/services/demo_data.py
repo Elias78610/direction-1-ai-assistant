@@ -547,7 +547,7 @@ def _category_budget_status(budget_cents, spent_cents):
     if budget_cents <= 0:
         return "normal", 0.0, False
     usage = round(spent_cents / budget_cents * 100, 2)
-    if spent_cents >= budget_cents:
+    if spent_cents > budget_cents:
         return "exceeded", usage, True
     if spent_cents * 10 >= budget_cents * 8:
         return "warning", usage, False

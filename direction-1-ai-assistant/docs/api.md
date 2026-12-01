@@ -1,7 +1,7 @@
 # 接口契约 v1
 
 > 状态：v1 已生效（2026-11-24）
-> 最后更新：2026-11-30  
+> 最后更新：2026-12-01  
 > 适用范围：前后端联调、Mock 替换、接口评审
 
 本文档是前后端唯一的接口约定。代码与文档不一致时，以本文档为准，并同步修正代码。
@@ -375,7 +375,7 @@ GET /api/v1/stats/trend?start=2026-11-01&end=2026-11-30&granularity=day
 | `PUT` | `/api/v1/budgets/{month}` | 设置或更新某月总预算 |
 | `GET` | `/api/v1/budgets/{month}` | 查询总预算与执行情况 |
 | `DELETE` | `/api/v1/budgets/{month}` | 取消某月总预算，成功 `204`，未设置返回 `404` |
-| `GET` | `/api/v1/budgets/{month}/categories` | 查询该月已设置的分类预算列表 |
+| `GET` | `/api/v1/budgets/{month}/categories` | 查询分类预算列表与汇总，支持 `include_all=true` |
 | `PUT` | `/api/v1/budgets/{month}/categories/{category}` | 设置或更新某个分类预算 |
 | `GET` | `/api/v1/budgets/{month}/categories/{category}` | 查询单个分类预算，未设置返回 `404` |
 | `DELETE` | `/api/v1/budgets/{month}/categories/{category}` | 取消分类预算，成功 `204`，未设置返回 `404` |
@@ -405,6 +405,17 @@ GET /api/v1/stats/trend?start=2026-11-01&end=2026-11-30&granularity=day
 ```json
 {
   "month": "2026-11",
+  "summary": {
+    "month": "2026-11",
+    "total_budget": "300.00",
+    "total_spent": "250.00",
+    "remaining": "50.00",
+    "usage_percent": 83.33,
+    "status": "warning",
+    "category_count": 1,
+    "exceeded_count": 0,
+    "unbudgeted_spent": "0.00"
+  },
   "items": [
     {
       "month": "2026-11",
@@ -414,19 +425,27 @@ GET /api/v1/stats/trend?start=2026-11-01&end=2026-11-30&granularity=day
       "remaining": "50.00",
       "usage_percent": 83.33,
       "status": "warning",
-      "message": "本月餐饮预算已使用 83.33%，注意控制支出"
+      "message": "本月餐饮预算已使用 83.33%，注意控制支出",
+      "exceeded": false
     }
   ]
 }
 ```
 
+列表接口支持 `include_all=true`：
+
+- 默认只返回已设置的分类
+- `include_all=true` 时返回全部 8 类，未设置预算的类别 `amount` 为 `0.00`
+- 汇总中的 `total_spent` 只统计已设置预算的分类，`unbudgeted_spent` 单独统计未设置分类的支出
+
 规则：
 
 - 总预算和分类预算互相独立，可以同时设置，不强制分类预算之和 ≤ 总预算
 - 分类必须是固定 8 类之一；路径中的中文类别由客户端做 URL 编码
-- 分类预算列表只返回已设置的分类，未设置的类别不出现
-- `status`：`normal` / `warning`（≥80%）/ `exceeded`（超支）
-- 超支时 `remaining` 为负数
+- 新增和修改分类预算都使用 `PUT /api/v1/budgets/{month}/categories/{category}`，后端按 upsert 处理
+- 分类预算列表默认只返回已设置的分类
+- `status`：`normal` / `warning`（≥80%）/ `exceeded`（超过 100%）
+- 超支时 `remaining` 为负数，`exceeded` 为 `true`
 - 未设置预算返回 `404 NOT_FOUND`
 - 预算金额必须 > 0，两位小数
 - 取消预算使用 `DELETE`，不要传 `amount=0`
