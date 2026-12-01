@@ -253,6 +253,30 @@ def _month_bounds(month_key: str) -> tuple:
     return first.isoformat(), last.isoformat()
 
 
+def _refresh_derived_views() -> None:
+    """新增账单后主动刷新预算统计与异常支出数据。
+
+    页面本身每次 rerun 都会重新请求接口（没有使用 st.cache_data），
+    这里再显式拉取一次，保证侧边栏预算、统计页预算卡片、异常清单
+    在记账成功后立即拿到后端最新数据。刷新失败不阻塞记账结果展示。
+    """
+    month = current_month_key()
+    start, end = _month_bounds(month)
+    try:
+        # 未设置月度总预算时该接口返回 404，属于正常情况
+        api_client.fetch_budgets(month)
+    except Exception:
+        pass
+    try:
+        api_client.fetch_category_budgets(month)
+    except Exception as exc:
+        logger.warning("新增账单后刷新分类预算失败：%s", exc)
+    try:
+        api_client.fetch_anomalies(start, end)
+    except Exception as exc:
+        logger.warning("新增账单后刷新异常支出失败：%s", exc)
+
+
 # ═══════════════════════════════════════════════════════════════
 # 会话状态
 # ═══════════════════════════════════════════════════════════════
@@ -828,6 +852,7 @@ def _render_draft_card() -> None:
                             _create_expense(
                                 amount, category, record_date.isoformat(), note,
                                 draft.get("source", "text"), draft)
+                            _refresh_derived_views()
                     content = _success_text(
                         amount, category, record_date.isoformat(), note,
                         draft=draft, source=draft.get("source", "text"),
@@ -928,6 +953,7 @@ def _render_uploaders() -> None:
                                 _create_expense(
                                     manual_amount, manual_category, date_str,
                                     "", "manual")
+                                _refresh_derived_views()
                         except Exception as exc:
                             st.error(f"⚠️ {_error_text(exc)}")
                             return

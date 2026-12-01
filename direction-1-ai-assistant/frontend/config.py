@@ -86,3 +86,14 @@ PATH_QUERY = f"{API_PREFIX}/query"
 
 # 预算：GET/PUT /api/v1/budgets/{month}
 PATH_BUDGET_ITEM = f"{API_PREFIX}/budgets/{{month}}"
+
+# 分类预算：列表/新增 /api/v1/budgets/{month}/categories
+#           修改/删除 /api/v1/budgets/{month}/categories/{category}
+PATH_BUDGET_CATEGORIES = f"{API_PREFIX}/budgets/{{month}}/categories"
+PATH_BUDGET_CATEGORY_ITEM = f"{API_PREFIX}/budgets/{{month}}/categories/{{category}}"
+
+# 异常支出：清单 / 手动标记 / 取消标记 / 自动检测开关
+PATH_ANOMALIES = f"{API_PREFIX}/anomalies"
+PATH_ANOMALY_ITEM = f"{API_PREFIX}/anomalies/{{expense_id}}"
+PATH_ANOMALY_SETTINGS = f"{API_PREFIX}/anomalies/settings"
+

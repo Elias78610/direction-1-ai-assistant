@@ -1,16 +1,21 @@
 # -*- coding: utf-8 -*-
 """
-流水 / 自然语言查账视图
-========================
-页面包含两部分：
+流水 / 自然语言查账 / 异常支出视图
+===================================
+页面包含三部分：
   1. 自然语言查账：POST /api/v1/query，展示 answer / filters / result；
-  2. 流水明细：GET /api/v1/expenses，支持编辑（PUT）与删除（DELETE）。
+  2. 异常支出清单：GET /api/v1/anomalies，展示后端标记结果（人工 + 自动检测），
+     开关状态 PUT /api/v1/anomalies/settings 同步到后端；
+     自动检测规则为「单笔支出 > 该分类预算 80%」；
+  3. 流水明细：GET /api/v1/expenses，支持编辑（PUT）与删除（DELETE），
+     并支持手动标记 / 取消异常（POST/DELETE /api/v1/anomalies/{id}）。
 
 接口契约：
   - 查询请求 {"question": "..."}；响应兼容新版
     {"answer", "filters", "result"} 和演示/旧版 {"table"}。
   - 编辑只发送 amount / category / spent_at / note；source、image_path 不可更新。
   - 删除前用 st.dialog 二次确认，成功后重跑并刷新列表。
+  - 所有标记 / 开关动作都调用接口，前端不单独持久化状态。
 
 演示模式下 api_client 会走内存数据，页面逻辑与真实模式保持一致。
 """
@@ -35,6 +40,8 @@ _SOURCE_LABELS = {
 _DIRECTION_LABELS = {"expense": "支出", "income": "收入"}
 _FALLBACK_CATEGORIES = ("餐饮", "交通", "购物", "娱乐", "居住", "医疗", "教育", "其他")
 
+_ANOMALY_SOURCE_LABELS = {"manual": "人工标记", "auto": "自动检测"}
+
 _CSS = """
 <style>
 .flow-title {
@@ -56,6 +63,26 @@ _CSS = """
   padding: .85rem 1rem; color: #374151; line-height: 1.75; font-size: .93rem;
   margin: .6rem 0 .55rem 0;
 }
+
+/* 异常支出清单：卡片左侧红色高亮，和普通流水区分开 */
+[class*="st-key-anomaly_card_"] {
+  border-left: 4px solid #D9534F !important;
+  background: #FFF9F9 !important;
+}
+.anomaly-title {
+  font-size: .95rem; font-weight: 650; color: #111827;
+  display: flex; align-items: center; gap: .4rem;
+}
+.anomaly-badge {
+  display: inline-block; font-size: .68rem; font-weight: 600;
+  background: #FDE8E8; color: #B42318; border-radius: 999px;
+  padding: .1rem .45rem;
+}
+.anomaly-reason {
+  color: #B42318; font-size: .8rem; line-height: 1.6; margin-top: .25rem;
+}
+.anomaly-meta { color: #8A93A6; font-size: .76rem; margin-top: .2rem; }
+.anomaly-detail { font-size: .84rem; color: #374151; line-height: 1.8; }
 </style>
 """
 
@@ -277,6 +304,186 @@ def _render_query_table(table):
     st.dataframe(df, use_container_width=True, hide_index=True)
 
 
+def _money_value(value):
+    """接口金额（元字符串/数字）→ 展示用浮点数。"""
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _on_anomaly_toggle_change():
+    """自动检测开关回调：状态变化立即 PUT 到后端。
+
+    失败时把开关恢复为原值，并把错误留给下一次渲染提示，
+    保证页面状态与后端一致。
+    """
+    enabled = bool(st.session_state.get("anomaly_auto_toggle"))
+    try:
+        with st.spinner("正在同步异常检测开关..."):
+            api_client.save_anomaly_settings(enabled)
+    except Exception as exc:
+        st.session_state["anomaly_auto_toggle"] = not enabled
+        st.session_state["_anomaly_error"] = to_error_message(exc)
+        st.session_state.pop("_anomaly_notice", None)
+    else:
+        st.session_state["_anomaly_notice"] = (
+            "自动异常检测已开启。" if enabled else "自动异常检测已关闭。")
+        st.session_state.pop("_anomaly_error", None)
+
+
+def _fetch_anomaly_ids(start, end):
+    """取时间范围内的异常账单 id 集合，供流水行展示标记状态。"""
+    try:
+        data = api_client.fetch_anomalies(start, end, limit=500) or {}
+    except Exception as exc:
+        return set(), to_error_message(exc)
+    ids = set()
+    for item in data.get("items") or []:
+        try:
+            ids.add(int(item.get("id")))
+        except (TypeError, ValueError):
+            continue
+    return ids, None
+
+
+def _render_anomaly_item(item):
+    """异常账单卡片：红色高亮 + 查看详情 + 取消标记。"""
+    expense_id = item.get("id")
+    category = str(item.get("category") or "其他")
+    amount = _money_value(item.get("amount"))
+    source = str(item.get("anomaly_source") or "auto")
+    reason = str(item.get("anomaly_reason") or "")
+    spend_date = _display_date(item.get("spent_at"))
+
+    with st.container(border=True, key=f"anomaly_card_{expense_id}"):
+        info_col, amount_col = st.columns([4.2, 1.15])
+        with info_col:
+            st.markdown(
+                f'<div class="anomaly-title">{html.escape(category)}'
+                f'<span class="anomaly-badge">'
+                f'{_ANOMALY_SOURCE_LABELS.get(source, "异常")}</span></div>',
+                unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="anomaly-meta">{html.escape(spend_date)} · '
+                f'来源 {_SOURCE_LABELS.get(item.get("source"), item.get("source") or "—")}'
+                f'</div>',
+                unsafe_allow_html=True)
+            if reason:
+                st.markdown(
+                    f'<div class="anomaly-reason">⚠️ {html.escape(reason)}</div>',
+                    unsafe_allow_html=True)
+        with amount_col:
+            st.markdown(
+                f'<div class="flow-amount">-¥{amount:,.2f}</div>',
+                unsafe_allow_html=True)
+
+        with st.expander("查看详情"):
+            detail_rows = [
+                f"分类：{html.escape(category)}",
+                f"金额：¥{amount:,.2f}",
+                f"消费时间：{html.escape(spend_date)}",
+                f"备注：{html.escape(str(item.get('note') or '—'))}",
+                f"账目来源：{_SOURCE_LABELS.get(item.get('source'), item.get('source') or '—')}",
+                f"异常来源：{_ANOMALY_SOURCE_LABELS.get(source, source)}",
+                f"异常原因：{html.escape(reason or '—')}",
+            ]
+            if item.get("raw_text"):
+                detail_rows.append(
+                    f"原始文本：{html.escape(str(item['raw_text']))}")
+            if item.get("image_path"):
+                detail_rows.append(
+                    f"小票路径：{html.escape(str(item['image_path']))}")
+            if item.get("marked_at"):
+                detail_rows.append(
+                    f"标记时间：{html.escape(_display_date(item['marked_at']))}")
+            st.markdown(
+                '<div class="anomaly-detail">' + "<br>".join(detail_rows) + "</div>",
+                unsafe_allow_html=True)
+
+            if st.button("取消异常标记", key=f"anomaly_unmark_{expense_id}",
+                         use_container_width=True):
+                with st.spinner("正在取消异常标记..."):
+                    try:
+                        api_client.unmark_anomaly(expense_id)
+                    except Exception as exc:
+                        st.error(f"⚠️ {to_error_message(exc)}")
+                    else:
+                        st.session_state["_anomaly_notice"] = (
+                            f"已取消流水 #{expense_id} 的异常标记。")
+                        st.rerun()
+
+
+def _render_anomaly_section():
+    """异常支出清单板块：自动检测开关 + 按月清单。
+
+    清单优先使用后端返回的标记结果（含自动检测），前端只负责渲染；
+    开关状态通过 PUT /anomalies/settings 同步到后端。
+    """
+    st.markdown('<div class="flow-section-title">⚠️ 异常支出清单</div>',
+                unsafe_allow_html=True)
+    st.caption("自动检测规则：单笔支出超过该分类预算的 80% 即标记为异常；"
+               "也可以在下方的流水里手动标记 / 取消。")
+
+    # 先读后端开关，保证页面展示的是已保存状态
+    try:
+        with st.spinner("正在加载异常检测设置..."):
+            settings = api_client.fetch_anomaly_settings() or {}
+    except Exception as exc:
+        st.error(f"⚠️ 异常检测设置加载失败：{to_error_message(exc)}")
+        return
+    server_enabled = bool(settings.get("auto_detect_enabled", True))
+    if "anomaly_auto_toggle" not in st.session_state:
+        st.session_state["anomaly_auto_toggle"] = server_enabled
+
+    month_key = current_month_key()
+    month_options = [shift_month_key(month_key, -2),
+                     shift_month_key(month_key, -1), month_key]
+
+    toggle_col, month_col = st.columns([2.2, 1.2], vertical_alignment="center")
+    with toggle_col:
+        st.toggle(
+            "开启自动异常检测",
+            key="anomaly_auto_toggle",
+            on_change=_on_anomaly_toggle_change,
+            help="开启后由后端按「单笔支出 > 分类预算 80%」自动标记异常",
+        )
+    with month_col:
+        month = st.selectbox(
+            "查看月份", month_options, index=len(month_options) - 1,
+            format_func=lambda m: f"{m[:4]} 年 {int(m[5:7])} 月",
+            key="anomaly_month",
+        )
+
+    notice = st.session_state.pop("_anomaly_notice", None)
+    if notice:
+        st.success(notice)
+    error = st.session_state.pop("_anomaly_error", None)
+    if error:
+        st.error(f"⚠️ {error}")
+
+    first, last = month_range(month)
+    try:
+        with st.spinner("正在加载异常支出清单..."):
+            data = api_client.fetch_anomalies(
+                first.isoformat(), last.isoformat()) or {}
+    except Exception as exc:
+        st.error(f"⚠️ 异常支出清单加载失败：{to_error_message(exc)}")
+        return
+
+    items = data.get("items") or []
+    manual_count = int(data.get("manual_count") or 0)
+    auto_count = int(data.get("auto_count") or 0)
+    if not items:
+        st.info("当前月份没有检测到异常支出。")
+        return
+
+    st.caption(
+        f"共 {len(items)} 笔异常 · 自动检测 {auto_count} 笔 · 人工标记 {manual_count} 笔")
+    for item in items:
+        _render_anomaly_item(item)
+
+
 def _render_edit_form(item, category_names, category_ids, demo_mode):
     tx_id = item["id"]
     if item["category"] not in category_names:
@@ -463,6 +670,14 @@ def _render_list(demo_mode):
 
     page_rows = filtered[page * page_size:(page + 1) * page_size]
 
+    # 当前筛选范围内的异常账单 id：用于每行展示「标为异常 / 取消异常」按钮。
+    # 「全部」没有具体起止日期时传一个足够宽的范围，避免漏掉历史标记。
+    anomaly_start = start.isoformat() if start is not None else "2000-01-01"
+    anomaly_end = end.isoformat() if end is not None else "2099-12-31"
+    anomaly_ids, anomaly_error = _fetch_anomaly_ids(anomaly_start, anomaly_end)
+    if anomaly_error:
+        st.caption(f"异常标记状态加载失败：{anomaly_error}")
+
     edit_id = st.session_state.get("_flow_edit_id")
     edit_item = next((item for item in rows if item["id"] == edit_id), None)
     if edit_item:
@@ -472,7 +687,7 @@ def _render_list(demo_mode):
 
     for item in page_rows:
         with st.container(border=True):
-            c1, c2, c3, c4 = st.columns([4.5, 1.25, .8, .8])
+            c1, c2, c3, c4, c5 = st.columns([3.9, 1.15, .7, .7, 1.2])
             with c1:
                 st.markdown(
                     f"**{item['category']}**　"
@@ -495,6 +710,26 @@ def _render_list(demo_mode):
                 if st.button("删除", key=f"flow_delete_btn_{item['id']}",
                              use_container_width=True):
                     _confirm_delete(item)
+            with c5:
+                is_anomaly = item["id"] in anomaly_ids
+                label = "取消异常" if is_anomaly else "标为异常"
+                if st.button(label, key=f"flow_anomaly_btn_{item['id']}",
+                             use_container_width=True,
+                             help="标记动作会调用接口同步到后端"):
+                    with st.spinner("正在同步异常标记..."):
+                        try:
+                            if is_anomaly:
+                                api_client.unmark_anomaly(item["id"])
+                            else:
+                                api_client.mark_anomaly(item["id"])
+                        except Exception as exc:
+                            st.error(f"⚠️ {to_error_message(exc)}")
+                        else:
+                            st.session_state["_flow_notice"] = (
+                                f"流水 #{item['id']} 已取消异常标记。"
+                                if is_anomaly
+                                else f"流水 #{item['id']} 已标记为异常。")
+                            st.rerun()
 
 
 def render(demo_mode: bool) -> None:
@@ -505,4 +740,6 @@ def render(demo_mode: bool) -> None:
                 unsafe_allow_html=True)
 
     _render_query()
+    # 异常支出清单依赖后端标记接口；放在流水明细之前，异常更醒目
+    _render_anomaly_section()
     _render_list(demo_mode)
