@@ -353,6 +353,31 @@ def fetch_stats_monthly(months=6, direction="expense"):
     return {"items": items}
 
 
+def fetch_stats_alerts(month):
+    """GET /api/v1/stats/alerts —— 演示数据：餐饮环比增长 65.4%。"""
+    return {
+        "month": month,
+        "as_of": f"{month}-15T12:00:00",
+        "threshold": 0.5,
+        "current_range": {"start": f"{month}-01T00:00:00", "end": f"{month}-15T12:00:00"},
+        "mom_range": {"start": f"{month}-01T00:00:00", "end": f"{month}-15T23:59:59"},
+        "yoy_range": {"start": f"{month}-01T00:00:00", "end": f"{month}-15T23:59:59"},
+        "count": 1,
+        "alerts": [
+            {
+                "category": "餐饮",
+                "current_amount": "860.00",
+                "mom_amount": "520.00",
+                "yoy_amount": None,
+                "mom_change_rate": 0.6538,
+                "yoy_change_rate": None,
+                "triggers": ["mom"],
+                "message": "餐饮本月支出 860.00 元，较上月同期（520.00 元）增长 65.4%，请留意是否异常。",
+            }
+        ],
+    }
+
+
 # ─────────────────────────────────────────────
 # 自然语言查账
 # ─────────────────────────────────────────────
