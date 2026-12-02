@@ -97,3 +97,6 @@ PATH_ANOMALIES = f"{API_PREFIX}/anomalies"
 PATH_ANOMALY_ITEM = f"{API_PREFIX}/anomalies/{{expense_id}}"
 PATH_ANOMALY_SETTINGS = f"{API_PREFIX}/anomalies/settings"
 
+# 异常支出提示（环比 / 同比突增）
+PATH_STATS_ALERTS = f"{API_PREFIX}/stats/alerts"
+

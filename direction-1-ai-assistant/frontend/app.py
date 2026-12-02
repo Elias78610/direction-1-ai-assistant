@@ -33,7 +33,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import config
-from components import budget_alert, calendar_view, custom_style, emotion_mascot
+from components import budget_alert, calendar_view, custom_style, emotion_mascot, expense_alert
 from components import sidebar as sidebar_ui
 from components import stats_view, transactions_view
 from components.style import apply_global_css
@@ -205,6 +205,15 @@ def _budget_snapshot() -> dict:
             "remaining": 0.0, "ratio": 0.0,
             "usage_percent": 0.0, "status": "normal",
             "message": "", "missing": True}
+
+
+def _expense_alert_snapshot() -> dict:
+    """异常支出提示：本月各类目环比/同比突增；失败静默，不阻塞页面。"""
+    month = current_month_key()
+    try:
+        return api_client.fetch_stats_alerts(month) or {}
+    except Exception:
+        return {}
 
 
 def _contract_source(source) -> str:
@@ -1220,6 +1229,7 @@ budget_snapshot = _budget_snapshot()
 ratio = float(budget_snapshot["ratio"])
 st.session_state["budget_ratio"] = ratio
 st.session_state["budget_snapshot"] = budget_snapshot
+st.session_state["expense_alert_snapshot"] = _expense_alert_snapshot()
 if not demo_mode:
     st.session_state["budget_ratio_pct"] = min(120, max(0, int(round(ratio * 100))))
 
@@ -1255,6 +1265,8 @@ last_mode = st.session_state.get("_last_view_mode")
 if last_mode is not None and last_mode != view_mode and view_mode == "💬 对话":
     st.session_state["force_scroll"] = True
 st.session_state["_last_view_mode"] = view_mode
+
+expense_alert.render(st.session_state.get("expense_alert_snapshot") or {})
 
 if view_mode == "📅 日历":
     if demo_mode:

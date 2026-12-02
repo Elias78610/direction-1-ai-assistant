@@ -498,6 +498,13 @@ def fetch_stats_monthly(months=6, direction=None):
     return _request("GET", config.PATH_STATS_TREND, params=params)
 
 
+def fetch_stats_alerts(month):
+    """GET /api/v1/stats/alerts?month=YYYY-MM —— 异常支出提示。"""
+    if is_demo_mode():
+        return _demo_api().fetch_stats_alerts(month)
+    return _request("GET", config.PATH_STATS_ALERTS, params={"month": month})
+
+
 # ═══════════════════════════════════════════════════════════════════
 # 自然语言查账
 # ═══════════════════════════════════════════════════════════════════

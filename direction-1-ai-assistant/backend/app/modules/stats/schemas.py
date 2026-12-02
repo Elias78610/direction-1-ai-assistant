@@ -53,3 +53,36 @@ class StatsTrendOut(BaseModel):
     start: datetime
     end: datetime
     points: list[TrendPointOut]
+
+
+class StatsRangeOut(BaseModel):
+    """统计区间。"""
+
+    start: datetime
+    end: datetime
+
+
+class ExpenseAlertOut(BaseModel):
+    """单个类别的异常支出提示。"""
+
+    category: str = Field(description="消费类别")
+    current_amount: str = Field(description="本期该类支出，单位元")
+    mom_amount: str | None = Field(None, description="上月同期该类支出；基期为 0 时为 null")
+    yoy_amount: str | None = Field(None, description="去年同月同期该类支出；基期为 0 时为 null")
+    mom_change_rate: float | None = Field(None, description="环比增长率 0~1；基期为 0 时为 null")
+    yoy_change_rate: float | None = Field(None, description="同比增长率 0~1；基期为 0 时为 null")
+    triggers: list[Literal["mom", "yoy"]] = Field(description="触发维度：mom 环比 / yoy 同比")
+    message: str = Field(description="可直接展示的中文提示")
+
+
+class StatsAlertsOut(BaseModel):
+    """异常支出提示：按类别对比本月、上月同期与去年同月同期。"""
+
+    month: str = Field(description="统计月份 YYYY-MM")
+    as_of: datetime = Field(description="计算截止时间")
+    threshold: float = Field(description="触发阈值，0.5 表示 50%")
+    current_range: StatsRangeOut
+    mom_range: StatsRangeOut
+    yoy_range: StatsRangeOut
+    count: int
+    alerts: list[ExpenseAlertOut]
