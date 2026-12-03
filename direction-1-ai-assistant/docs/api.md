@@ -1,7 +1,7 @@
 # 接口契约 v1
 
 > 状态：v1 已生效（2026-11-24）
-> 最后更新：2026-12-01  
+> 最后更新：2026-11-25  
 > 适用范围：前后端联调、Mock 替换、接口评审
 
 本文档是前后端唯一的接口约定。代码与文档不一致时，以本文档为准，并同步修正代码。
@@ -362,53 +362,9 @@ GET /api/v1/stats/trend?start=2026-11-01&end=2026-11-30&granularity=day
 
 `end` 传日期时包含当天；带时区的时间参数返回 `422 VALIDATION_ERROR`。
 
-### 3.12 异常支出提示
-
-```
-GET /api/v1/stats/alerts?month=2026-11&threshold=0.5
-```
-
-| 参数 | 必填 | 说明 |
-|---|---|---|
-| `month` | 否 | 统计月份 `YYYY-MM`，默认当前月 |
-| `threshold` | 否 | 突增阈值，`0.5` 表示 50%，范围 0.01~5，默认 0.5 |
-
-```json
-{
-  "month": "2026-11",
-  "as_of": "2026-11-30T17:00:00",
-  "threshold": 0.5,
-  "current_range": {"start": "2026-11-01T00:00:00", "end": "2026-11-30T17:00:00"},
-  "mom_range": {"start": "2026-10-01T00:00:00", "end": "2026-10-30T23:59:59"},
-  "yoy_range": {"start": "2025-11-01T00:00:00", "end": "2025-11-30T23:59:59"},
-  "count": 1,
-  "alerts": [
-    {
-      "category": "餐饮",
-      "current_amount": "160.00",
-      "mom_amount": "100.00",
-      "yoy_amount": null,
-      "mom_change_rate": 0.6,
-      "yoy_change_rate": null,
-      "triggers": ["mom"],
-      "message": "餐饮本月支出 160.00 元，较上月同期（100.00 元）增长 60.0%，请留意是否异常。"
-    }
-  ]
-}
-```
-
-规则：
-
-- 本期：当前月取 1 日 `00:00:00` 至当前时间；历史月取整月；
-- 环比基期：上月 1 日到上月第 N 天（N = 本期天数，超过上月天数时取月末）；
-- 同比基期：去年同月 1 日到第 N 天；
-- 增长率 =（本期 - 基期）/ 基期，保留四位小数；基期为 0 时返回 `null`，不触发；
-- 只统计本期有支出的类别；`triggers` 取值为 `mom`（环比）/ `yoy`（同比）；
-- 告警按最大增长率降序；`threshold` 默认 0.5。
-
 ## 4. 规划接口
 
-以下接口均已实现；字段与状态码以本节和运行中的 `/openapi.json` 为准。
+以下接口部分已实现，各节标题下标注状态；未实现的先约定结构，前端按此开发，后端以 `/openapi.json` 核对。
 
 ### 4.1 预算
 
@@ -419,7 +375,7 @@ GET /api/v1/stats/alerts?month=2026-11&threshold=0.5
 | `PUT` | `/api/v1/budgets/{month}` | 设置或更新某月总预算 |
 | `GET` | `/api/v1/budgets/{month}` | 查询总预算与执行情况 |
 | `DELETE` | `/api/v1/budgets/{month}` | 取消某月总预算，成功 `204`，未设置返回 `404` |
-| `GET` | `/api/v1/budgets/{month}/categories` | 查询分类预算列表与汇总，支持 `include_all=true` |
+| `GET` | `/api/v1/budgets/{month}/categories` | 查询该月已设置的分类预算列表 |
 | `PUT` | `/api/v1/budgets/{month}/categories/{category}` | 设置或更新某个分类预算 |
 | `GET` | `/api/v1/budgets/{month}/categories/{category}` | 查询单个分类预算，未设置返回 `404` |
 | `DELETE` | `/api/v1/budgets/{month}/categories/{category}` | 取消分类预算，成功 `204`，未设置返回 `404` |
@@ -440,7 +396,7 @@ GET /api/v1/stats/alerts?month=2026-11&threshold=0.5
   "remaining": "179.50",
   "usage_percent": 82.05,
   "status": "warning",
-  "message": "本月预算已使用 82.05%，注意控制支出"
+  "message": "本月预算已使用 82%，剩余 179.50 元"
 }
 ```
 
@@ -449,17 +405,6 @@ GET /api/v1/stats/alerts?month=2026-11&threshold=0.5
 ```json
 {
   "month": "2026-11",
-  "summary": {
-    "month": "2026-11",
-    "total_budget": "300.00",
-    "total_spent": "250.00",
-    "remaining": "50.00",
-    "usage_percent": 83.33,
-    "status": "warning",
-    "category_count": 1,
-    "exceeded_count": 0,
-    "unbudgeted_spent": "0.00"
-  },
   "items": [
     {
       "month": "2026-11",
@@ -469,27 +414,19 @@ GET /api/v1/stats/alerts?month=2026-11&threshold=0.5
       "remaining": "50.00",
       "usage_percent": 83.33,
       "status": "warning",
-      "message": "本月餐饮预算已使用 83.33%，注意控制支出",
-      "exceeded": false
+      "message": "本月餐饮预算已使用 83.33%，注意控制支出"
     }
   ]
 }
 ```
 
-列表接口支持 `include_all=true`：
-
-- 默认只返回已设置的分类
-- `include_all=true` 时返回全部 8 类，未设置预算的类别 `amount` 为 `0.00`
-- 汇总中的 `total_spent` 只统计已设置预算的分类，`unbudgeted_spent` 单独统计未设置分类的支出
-
 规则：
 
 - 总预算和分类预算互相独立，可以同时设置，不强制分类预算之和 ≤ 总预算
 - 分类必须是固定 8 类之一；路径中的中文类别由客户端做 URL 编码
-- 新增和修改分类预算都使用 `PUT /api/v1/budgets/{month}/categories/{category}`，后端按 upsert 处理
-- 分类预算列表默认只返回已设置的分类
-- `status`：`normal` / `warning`（≥80%）/ `exceeded`（超过 100%）
-- 超支时 `remaining` 为负数，`exceeded` 为 `true`
+- 分类预算列表只返回已设置的分类，未设置的类别不出现
+- `status`：`normal` / `warning`（≥80%）/ `exceeded`（超支）
+- 超支时 `remaining` 为负数
 - 未设置预算返回 `404 NOT_FOUND`
 - 预算金额必须 > 0，两位小数
 - 取消预算使用 `DELETE`，不要传 `amount=0`
@@ -522,8 +459,7 @@ POST /api/v1/expenses/parse
   "note": "午饭",
   "source": "nlp",
   "raw_text": "昨天午饭花了 25",
-  "confidence": 0.92,
-  "message": null
+  "confidence": 0.92
 }
 ```
 
@@ -610,33 +546,48 @@ Content-Type: multipart/form-data
 
 - 一张小票可能识别出多笔，`items` 为数组
 - 每笔都需要用户确认后再入库
-- 确认入库时调用 `POST /api/v1/expenses`，`source=ocr` 时必须携带 `image_path`（OCR 接口返回的路径）；后端校验路径必须位于 `data/uploads/` 下
+- 确认入库时调用 `POST /api/v1/expenses`，可选携带 `image_path`（OCR 接口返回的路径）；后端校验路径必须位于 `data/uploads/` 下
 - 识别失败返回 `400` 或 `503`，前端降级为手动录入
 
-## 5. 前端调用
+## 5. 前端原型调用与契约差异
 
-前端代码已合入 `main`，位于 `frontend/`，统一通过 `frontend/services/api_client.py` 调用 `/api/v1`，不再维护第二套 Mock 契约。
+前端 Mock 原型保存在远程分支 `feat/frontend-ledger-ui`，该分支尚未合入 `main`（此前的合并已撤回）。`main` 目前不包含前端代码，联调以本文档为准。
 
-- 接口路径常量集中在 `frontend/config.py` 的 `PATH_*`
-- 请求字段与响应解析集中在 `frontend/services/api_client.py`
-- 接口字段以本文档和运行中的 `/openapi.json` 为准
-- 历史 Mock 原型对照表已移除，避免与当前 v1 契约混淆
+原型调用路径与本文档不一致，接入后端时需要修改如下：
 
-## 6. 已确定的契约口径
+| 前端原型当前调用 | v1 契约 | 需要修改 |
+|---|---|---|
+| `GET /api/categories` | `GET /api/v1/categories` | 补 `/v1` |
+| `POST /api/transactions` | `POST /api/v1/expenses` | 路径；`amount_cents` → `amount`（元字符串）；`occurred_at` → `spent_at`；`category_id` → `category`（中文名）；`source` 的 text/receipt/manual 改为 manual/nlp/ocr；去掉 `direction`、`merchant` |
+| `GET /api/transactions` | `GET /api/v1/expenses` | 路径；`start_date/end_date` → `start/end`；`category_id` → `category`；响应 `{transactions,total}` → `{total,items}` |
+| `PUT/DELETE /api/transactions/{id}` | `/api/v1/expenses/{id}` | 路径；删除成功为 `204` |
+| `POST /api/transactions/parse` | `POST /api/v1/expenses/parse` | 路径；响应结构调整为扁平账目字段 |
+| `POST /api/receipts/ocr` | `POST /api/v1/receipts/ocr` | 路径；上传字段仍为 `file` |
+| `GET /api/stats/summary?month=` | `GET /api/v1/stats/summary?start&end` | 路径；月份参数改为时间范围；金额元字符串；不再返回 `income_cents`、`balance_cents` 等收入字段 |
+| `GET /api/stats/category` | `GET /api/v1/stats/categories` | 路径；参数改为 `start/end`；字段 `category`、`amount`、`ratio` |
+| `GET /api/stats/monthly?months=` | `GET /api/v1/stats/trend?granularity=month` | 路径；时间范围参数；`points` 结构 |
+| `POST /api/query` | `POST /api/v1/query` | 补 `/v1`；响应结构按 4.3 |
+| `GET /api/budgets?month=` | `GET /api/v1/budgets/{month}` | 路径参数；总预算 |
+| `PUT /api/budgets` | `PUT /api/v1/budgets/{month}` | 路径参数；请求体 `{amount}` |
+| `GET /api/budgets/status` | 合并到 `GET /api/v1/budgets/{month}` | 不再单独提供状态接口 |
+| 无 | `GET/PUT/DELETE /api/v1/budgets/{month}/categories[/{category}]` | 新增分类预算；前端页面待接入 |
+| `POST /api/voice/transcribe` | 未规划 | 本期不实现 |
 
-| 项 | 当前约定 |
-|---|---|
-| 收支方向 | 只记支出，暂不支持收入 |
-| 金额单位 | 元字符串，固定两位小数 |
-| 类别标识 | 中文名称，固定 8 类 |
-| 预算粒度 | 月度总预算 + 分类预算，两者互相独立 |
-| 商户字段 | 不单独存储，可写入备注 |
+## 6. 待双方确认的分歧
 
-以上口径如需变更，必须同时修改本文档、后端模型与接口、前端调用，不能只改一侧。
+| 分歧 | 当前契约 | 备选 | 建议 |
+|---|---|---|---|
+| 是否支持收入 | 只记支出 | 增加 `direction = expense/income` | 本期只做支出，收入以后扩展 |
+| 金额单位 | 元字符串 | 整数分 `amount_cents` | 元字符串，避免前端重复换算 |
+| 类别标识 | 中文名称 | 类别 ID + 名称 | 名称，类别固定且数量少 |
+| 预算粒度 | 月度总预算 + 分类预算 | 仅总预算 | 已支持两者，互相独立 |
+| 商户字段 | 无 | 增加 `merchant` | 暂不增加，可写进备注 |
+
+以上任一项确认变更后，需要同时修改本文档、后端模型与接口、前端调用，不能只改一侧。
 
 ## 7. 变更流程
 
 1. 修改契约先提 PR，同一 PR 内更新本文档
 2. 后端实现后，用 `/openapi.json` 核对字段与状态码
-3. 前端新增接口时，先补 `config.PATH_*` 与 `services/api_client.py`，再改页面
+3. 前端 Mock 切换顺序：类别 → 账目 CRUD → 统计 → 预算 → NLP / OCR
 4. 联调发现不一致时，以本文档为准，修正代码而不是口头约定

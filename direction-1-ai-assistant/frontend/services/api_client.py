@@ -19,7 +19,6 @@ import calendar
 import logging
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from urllib.parse import quote
 
 import requests
 
@@ -498,13 +497,6 @@ def fetch_stats_monthly(months=6, direction=None):
     return _request("GET", config.PATH_STATS_TREND, params=params)
 
 
-def fetch_stats_alerts(month):
-    """GET /api/v1/stats/alerts?month=YYYY-MM —— 异常支出提示。"""
-    if is_demo_mode():
-        return _demo_api().fetch_stats_alerts(month)
-    return _request("GET", config.PATH_STATS_ALERTS, params={"month": month})
-
-
 # ═══════════════════════════════════════════════════════════════════
 # 自然语言查账
 # ═══════════════════════════════════════════════════════════════════
@@ -606,117 +598,3 @@ def fetch_budget_status(month):
                       "spent_cents": int(spent * 100),
                       "ratio": ratio,
                       "level": level}}
-
-
-# ═══════════════════════════════════════════════════════════════════
-# 分类预算
-# ═══════════════════════════════════════════════════════════════════
-
-def fetch_category_budgets(month, include_all=False):
-    """GET /api/v1/budgets/{month}/categories?include_all= —— 分类预算与统计。
-
-    返回 {month, summary, items}：
-      - items 默认只含已设置预算的分类；
-      - include_all=True 时返回全部 8 类，未设置金额为 0，
-        预算设置面板用它展示每个分类的已花费。
-    """
-    if is_demo_mode():
-        return _demo_api().fetch_category_budgets(month, include_all)
-    params = {"include_all": "true"} if include_all else None
-    return _request("GET", config.PATH_BUDGET_CATEGORIES.format(month=month),
-                    params=params)
-
-
-def create_category_budget(month, category, amount):
-    """PUT /api/v1/budgets/{month}/categories/{category} —— 新增分类预算。
-
-    后端 PUT 是 upsert，新增和修改共用同一个接口。
-    """
-    if not category:
-        raise ApiError(422, "请选择支出分类。")
-    amount_text = _amount_str(amount)
-    if is_demo_mode():
-        return _demo_api().create_category_budget(month, category, amount_text)
-    path = config.PATH_BUDGET_CATEGORY_ITEM.format(
-        month=month, category=quote(str(category), safe=""))
-    return _request("PUT", path, json={"amount": amount_text})
-
-
-def update_category_budget(month, category, amount):
-    """PUT /api/v1/budgets/{month}/categories/{category} —— 修改分类预算。"""
-    if not category:
-        raise ApiError(422, "请选择支出分类。")
-    amount_text = _amount_str(amount)
-    if is_demo_mode():
-        return _demo_api().update_category_budget(month, category, amount_text)
-    path = config.PATH_BUDGET_CATEGORY_ITEM.format(
-        month=month, category=quote(str(category), safe=""))
-    return _request("PUT", path, json={"amount": amount_text})
-
-
-def delete_category_budget(month, category):
-    """DELETE /api/v1/budgets/{month}/categories/{category} —— 删除分类预算。"""
-    if not category:
-        raise ApiError(422, "请选择支出分类。")
-    if is_demo_mode():
-        return _demo_api().delete_category_budget(month, category)
-    path = config.PATH_BUDGET_CATEGORY_ITEM.format(
-        month=month, category=quote(str(category), safe=""))
-    return _request("DELETE", path)
-
-
-# ═══════════════════════════════════════════════════════════════════
-# 异常支出
-# ═══════════════════════════════════════════════════════════════════
-
-def fetch_anomalies(start_date=None, end_date=None, limit=200, offset=0):
-    """GET /api/v1/anomalies?start&end —— 异常支出清单。
-
-    后端同时返回人工标记与自动检测结果，以及自动检测开关状态。
-    """
-    if is_demo_mode():
-        return _demo_api().fetch_anomalies(
-            start_date, end_date, limit, offset)
-    params = {
-        "start": _date_str(start_date),
-        "end": _date_str(end_date),
-        "limit": min(max(int(limit), 1), 500),
-        "offset": max(int(offset), 0),
-    }
-    params = {k: v for k, v in params.items() if v not in (None, "")}
-    return _request("GET", config.PATH_ANOMALIES, params=params)
-
-
-def mark_anomaly(expense_id, reason=None):
-    """POST /api/v1/anomalies/{expense_id} —— 手动标记账单异常。"""
-    payload = {"reason": reason} if reason else {}
-    if is_demo_mode():
-        return _demo_api().mark_anomaly(expense_id, reason)
-    return _request("POST", config.PATH_ANOMALY_ITEM.format(expense_id=expense_id),
-                    json=payload)
-
-
-def unmark_anomaly(expense_id):
-    """DELETE /api/v1/anomalies/{expense_id} —— 取消异常标记。
-
-    自动检测出的异常会由后端写入忽略记录，后续不再重复提示。
-    """
-    if is_demo_mode():
-        return _demo_api().unmark_anomaly(expense_id)
-    return _request("DELETE",
-                    config.PATH_ANOMALY_ITEM.format(expense_id=expense_id))
-
-
-def fetch_anomaly_settings():
-    """GET /api/v1/anomalies/settings —— 查询自动异常检测开关。"""
-    if is_demo_mode():
-        return _demo_api().fetch_anomaly_settings()
-    return _request("GET", config.PATH_ANOMALY_SETTINGS)
-
-
-def save_anomaly_settings(enabled):
-    """PUT /api/v1/anomalies/settings —— 开关状态同步到后端。"""
-    if is_demo_mode():
-        return _demo_api().save_anomaly_settings(bool(enabled))
-    return _request("PUT", config.PATH_ANOMALY_SETTINGS,
-                    json={"auto_detect_enabled": bool(enabled)})

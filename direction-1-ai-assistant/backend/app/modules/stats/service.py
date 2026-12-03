@@ -1,6 +1,5 @@
 """统计业务逻辑：时间范围解析、金额格式化、占比与补零。"""
 
-import calendar
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -11,10 +10,7 @@ from app.core.exceptions import AppException
 from app.modules.stats.repository import StatsRepository
 from app.modules.stats.schemas import (
     CategoryStatOut,
-    ExpenseAlertOut,
-    StatsAlertsOut,
     StatsCategoriesOut,
-    StatsRangeOut,
     StatsSummaryOut,
     StatsTrendOut,
     TrendPointOut,
@@ -26,7 +22,6 @@ MAX_TREND_MONTHS = 120
 
 TWO_PLACES = Decimal("0.01")
 RATIO_QUANT = Decimal("0.0001")
-ALERT_RATE_QUANT = Decimal("0.0001")
 
 
 def _now() -> datetime:
@@ -44,55 +39,6 @@ def _ratio(amount: Decimal, total: Decimal) -> float:
     if total <= 0:
         return 0.0
     return float((amount / total).quantize(RATIO_QUANT, rounding=ROUND_HALF_UP))
-
-
-def _month_last_day(year: int, month: int) -> int:
-    return calendar.monthrange(year, month)[1]
-
-
-def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
-    total = year * 12 + (month - 1) + delta
-    return total // 12, total % 12 + 1
-
-
-def _period(year: int, month: int, days: int) -> tuple[datetime, datetime]:
-    """某月 1 日到第 days 天（不超过月末）的闭区间。"""
-    last = min(days, _month_last_day(year, month))
-    return datetime(year, month, 1), datetime(year, month, last, 23, 59, 59)
-
-
-def _change_rate(current: Decimal, base: Decimal) -> float | None:
-    """(本期 - 基期) / 基期；基期为 0 时无法计算，返回 None。"""
-    if base <= 0:
-        return None
-    return float(
-        ((current - base) / base).quantize(ALERT_RATE_QUANT, rounding=ROUND_HALF_UP)
-    )
-
-
-def _alert_message(
-    category: str,
-    current: Decimal,
-    mom_amount: Decimal,
-    yoy_amount: Decimal,
-    triggers: list[str],
-    mom_rate: float | None,
-    yoy_rate: float | None,
-) -> str:
-    parts = []
-    if "mom" in triggers:
-        parts.append(
-            f"较上月同期（{format_amount(mom_amount)} 元）增长 {mom_rate * 100:.1f}%"
-        )
-    if "yoy" in triggers:
-        parts.append(
-            f"较去年同期（{format_amount(yoy_amount)} 元）增长 {yoy_rate * 100:.1f}%"
-        )
-    return (
-        f"{category}本月支出 {format_amount(current)} 元，"
-        + "；".join(parts)
-        + "，请留意是否异常。"
-    )
 
 
 def _month_span(start: date, end: date) -> int:
@@ -231,105 +177,6 @@ class StatsService:
             start=rng.start,
             end=rng.end,
             points=points,
-        )
-
-    def alerts(self, month: str | None, threshold: float) -> StatsAlertsOut:
-        """按类别对比上月同期与去年同月同期，返回增长超过阈值的类别。
-
-        本期：当前月取 1 日 00:00:00 至当前时间，历史月取整月；
-        基期：同月第 1~N 天（N 为本期天数，超过基期月末时取月末）。
-        """
-        now = _now()
-        if month:
-            year, month_num = int(month[:4]), int(month[5:7])
-        else:
-            year, month_num = now.year, now.month
-        month_key = f"{year:04d}-{month_num:02d}"
-
-        if (year, month_num) == (now.year, now.month):
-            current_end = now
-        else:
-            current_end = datetime(
-                year, month_num, _month_last_day(year, month_num), 23, 59, 59
-            )
-        current_start = datetime(year, month_num, 1)
-        days = (current_end.date() - current_start.date()).days + 1
-
-        prev_year, prev_month = _shift_month(year, month_num, -1)
-        mom_start, mom_end = _period(prev_year, prev_month, days)
-        yoy_start, yoy_end = _period(year - 1, month_num, days)
-
-        current_rows = {
-            category: amount
-            for category, amount, _ in self.repo.by_category(current_start, current_end)
-        }
-        mom_rows = {
-            category: amount
-            for category, amount, _ in self.repo.by_category(mom_start, mom_end)
-        }
-        yoy_rows = {
-            category: amount
-            for category, amount, _ in self.repo.by_category(yoy_start, yoy_end)
-        }
-
-        ranked: list[tuple[float, Decimal, ExpenseAlertOut]] = []
-        for category, amount in current_rows.items():
-            if amount <= 0:
-                continue
-            mom_amount = mom_rows.get(category, Decimal("0"))
-            yoy_amount = yoy_rows.get(category, Decimal("0"))
-            mom_rate = _change_rate(amount, mom_amount)
-            yoy_rate = _change_rate(amount, yoy_amount)
-
-            triggers: list[Literal["mom", "yoy"]] = []
-            if mom_rate is not None and mom_rate >= threshold:
-                triggers.append("mom")
-            if yoy_rate is not None and yoy_rate >= threshold:
-                triggers.append("yoy")
-            if not triggers:
-                continue
-
-            strength = max(
-                rate
-                for rate in (mom_rate, yoy_rate)
-                if rate is not None and rate >= threshold
-            )
-            ranked.append(
-                (
-                    strength,
-                    amount,
-                    ExpenseAlertOut(
-                        category=category,
-                        current_amount=format_amount(amount),
-                        mom_amount=format_amount(mom_amount) if mom_amount > 0 else None,
-                        yoy_amount=format_amount(yoy_amount) if yoy_amount > 0 else None,
-                        mom_change_rate=mom_rate,
-                        yoy_change_rate=yoy_rate,
-                        triggers=triggers,
-                        message=_alert_message(
-                            category,
-                            amount,
-                            mom_amount,
-                            yoy_amount,
-                            triggers,
-                            mom_rate,
-                            yoy_rate,
-                        ),
-                    ),
-                )
-            )
-
-        ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        alerts = [item[2] for item in ranked]
-        return StatsAlertsOut(
-            month=month_key,
-            as_of=now,
-            threshold=threshold,
-            current_range=StatsRangeOut(start=current_start, end=current_end),
-            mom_range=StatsRangeOut(start=mom_start, end=mom_end),
-            yoy_range=StatsRangeOut(start=yoy_start, end=yoy_end),
-            count=len(alerts),
-            alerts=alerts,
         )
 
     @staticmethod

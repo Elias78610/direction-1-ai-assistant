@@ -15,7 +15,6 @@ from app.modules.budget.schemas import (
     BudgetOut,
     CategoryBudgetListOut,
     CategoryBudgetOut,
-    CategoryBudgetSummaryOut,
 )
 
 # 使用率达到 80% 进入预警；超过 100% 才算超支
@@ -143,98 +142,24 @@ class BudgetService:
             **fields,
         )
 
-    def list_category_status(
-        self, month: str, include_all: bool = False
-    ) -> CategoryBudgetListOut:
-        """查询某月分类预算列表与汇总。
-
-        include_all=True 时返回全部固定类别，未设置预算的类别金额为 0，
-        用于前端预算设置面板回填每个分类的实际支出。
-        """
+    def list_category_status(self, month: str) -> CategoryBudgetListOut:
+        """查询某月已设置的全部分类预算与执行情况。"""
         start, end = self._month_range(month)
-        budgets = self.repo.list_category_budgets(month)
-        budget_map = {budget.category: budget for budget in budgets}
-
-        categories = list(CATEGORIES) if include_all else list(budget_map)
-        for category in budget_map:
-            if category not in categories:
-                categories.append(category)
-
-        all_categories = list(CATEGORIES) + [
-            category for category in budget_map if category not in CATEGORIES
-        ]
-        spent_by_category = {
-            category: self.repo.sum_spent(start, end, category)
-            for category in all_categories
-        }
-
         items: list[CategoryBudgetOut] = []
-        for category in categories:
-            budget = budget_map.get(category)
-            spent = spent_by_category.get(category, Decimal("0.00"))
-            if budget is None:
-                fields = {
-                    "remaining": -spent,
-                    "usage_percent": 0.0,
-                    "status": "normal",
-                    "message": f"本月{category}未设置预算",
-                    "exceeded": False,
-                }
-                amount = Decimal("0.00")
-            else:
-                amount = budget.amount
-                fields = self._status_fields(
-                    amount, spent, f"本月{category}")
-                fields["exceeded"] = fields["status"] == "exceeded"
+        for budget in self.repo.list_category_budgets(month):
+            spent = self.repo.sum_spent(start, end, budget.category)
+            fields = self._status_fields(
+                budget.amount, spent, f"本月{budget.category}")
             items.append(
                 CategoryBudgetOut(
                     month=month,
-                    category=category,
-                    amount=amount,
+                    category=budget.category,
+                    amount=budget.amount,
                     spent=spent,
                     **fields,
                 )
             )
-
-        total_budget = sum(
-            (budget.amount for budget in budgets), Decimal("0.00"))
-        total_spent = sum(
-            (spent_by_category.get(category, Decimal("0.00"))
-             for category in budget_map),
-            Decimal("0.00"),
-        )
-        unbudgeted_spent = sum(
-            (spent for category, spent in spent_by_category.items()
-             if category not in budget_map),
-            Decimal("0.00"),
-        )
-
-        if total_budget > 0:
-            summary_fields = self._status_fields(
-                total_budget, total_spent, "本月分类预算")
-            summary_status = summary_fields["status"]
-            summary_usage = summary_fields["usage_percent"]
-            summary_remaining = summary_fields["remaining"]
-        else:
-            summary_status = "normal"
-            summary_usage = 0.0
-            summary_remaining = -total_spent
-
-        summary = CategoryBudgetSummaryOut(
-            month=month,
-            total_budget=total_budget,
-            total_spent=total_spent,
-            remaining=summary_remaining,
-            usage_percent=summary_usage,
-            status=summary_status,
-            category_count=len(budgets),
-            exceeded_count=sum(
-                1 for category, budget in budget_map.items()
-                if spent_by_category.get(category, Decimal("0.00")) > budget.amount
-            ),
-            unbudgeted_spent=unbudgeted_spent,
-        )
-        return CategoryBudgetListOut(month=month, summary=summary, items=items)
+        return CategoryBudgetListOut(month=month, items=items)
 
     def get_status(self, month: str) -> BudgetOut | None:
         """查询预算与执行情况，未设置预算返回 None。"""

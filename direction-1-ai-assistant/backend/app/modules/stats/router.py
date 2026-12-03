@@ -7,7 +7,6 @@ from app.core.params import EndDatetime, StartDatetime
 from app.db.session import get_db
 from app.modules.stats.repository import StatsRepository
 from app.modules.stats.schemas import (
-    StatsAlertsOut,
     StatsCategoriesOut,
     StatsSummaryOut,
     StatsTrendOut,
@@ -27,17 +26,6 @@ EndParam = Annotated[
 Granularity = Annotated[
     Literal["day", "month"],
     Query(description="趋势粒度：day 按天 / month 按月，默认 day"),
-]
-MonthParam = Annotated[
-    str | None,
-    Query(
-        pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
-        description="统计月份 YYYY-MM，不传默认当前月",
-    ),
-]
-AlertThreshold = Annotated[
-    float,
-    Query(ge=0.01, le=5.0, description="突增阈值，0.5 表示 50%，默认 0.5"),
 ]
 
 
@@ -78,13 +66,3 @@ def get_trend(
 ):
     """按天或按月汇总金额与笔数，缺失周期补 0，供折线图使用。"""
     return service.trend(start, end, granularity)
-
-
-@router.get("/alerts", response_model=StatsAlertsOut, summary="异常支出提示")
-def get_alerts(
-    service: Annotated[StatsService, Depends(get_service)],
-    month: MonthParam = None,
-    threshold: AlertThreshold = 0.5,
-):
-    """按类别对比上月同期与去年同月同期，返回增长超过阈值的类别。"""
-    return service.alerts(month, threshold)

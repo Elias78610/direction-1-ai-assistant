@@ -14,15 +14,14 @@ class Settings(BaseSettings):
         "mysql+pymysql://ledger:change_me_db@localhost:13306/ledger?charset=utf8mb4"
     )
 
-    # 文本大模型（OpenAI 兼容接口）
+    # 文本大模型（OpenAI 兼容接口）；Key 由 .env / 环境变量注入，不在源码硬编码
     llm_api_key: str = ""
     llm_api_base: str = "https://api.deepseek.com/v1"
     llm_model: str = "deepseek-chat"
 
-    # 小票 / 截图 OCR 使用的视觉模型
     vision_api_key: str = ""
-    vision_api_base: str = ""
-    vision_model: str = ""
+    vision_api_base: str = "https://api.deepseek.com/v1"
+    vision_model: str = "deepseek-v4-flash-vision-exp"
 
     cors_origins: str = "http://localhost:8501"
 

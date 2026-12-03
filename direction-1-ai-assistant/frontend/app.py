@@ -33,7 +33,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import config
-from components import budget_alert, calendar_view, custom_style, emotion_mascot, expense_alert
+from components import budget_alert, calendar_view, custom_style, emotion_mascot
 from components import sidebar as sidebar_ui
 from components import stats_view, transactions_view
 from components.style import apply_global_css
@@ -207,15 +207,6 @@ def _budget_snapshot() -> dict:
             "message": "", "missing": True}
 
 
-def _expense_alert_snapshot() -> dict:
-    """异常支出提示：本月各类目环比/同比突增；失败静默，不阻塞页面。"""
-    month = current_month_key()
-    try:
-        return api_client.fetch_stats_alerts(month) or {}
-    except Exception:
-        return {}
-
-
 def _contract_source(source) -> str:
     """页面来源 → 契约 source：manual / nlp / ocr。"""
     mapping = {"text": "nlp", "nlp": "nlp", "receipt": "ocr",
@@ -260,30 +251,6 @@ def _month_bounds(month_key: str) -> tuple:
     """YYYY-MM → (start_date, end_date) 字符串。"""
     first, last = month_range(month_key)
     return first.isoformat(), last.isoformat()
-
-
-def _refresh_derived_views() -> None:
-    """新增账单后主动刷新预算统计与异常支出数据。
-
-    页面本身每次 rerun 都会重新请求接口（没有使用 st.cache_data），
-    这里再显式拉取一次，保证侧边栏预算、统计页预算卡片、异常清单
-    在记账成功后立即拿到后端最新数据。刷新失败不阻塞记账结果展示。
-    """
-    month = current_month_key()
-    start, end = _month_bounds(month)
-    try:
-        # 未设置月度总预算时该接口返回 404，属于正常情况
-        api_client.fetch_budgets(month)
-    except Exception:
-        pass
-    try:
-        api_client.fetch_category_budgets(month)
-    except Exception as exc:
-        logger.warning("新增账单后刷新分类预算失败：%s", exc)
-    try:
-        api_client.fetch_anomalies(start, end)
-    except Exception as exc:
-        logger.warning("新增账单后刷新异常支出失败：%s", exc)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -397,7 +364,7 @@ def _build_draft(amount, category, note, source, header,
         category = "其他"
     return {
         "id": uuid.uuid4().hex[:8],
-        "amount": round(float(amount), 2),
+        "amount": round(float(amount), 2) if amount is not None else None,
         "category": category,
         "date": datetime.date.today().isoformat(),
         "note": note or "",
@@ -758,8 +725,13 @@ def _build_ocr_drafts(result: dict) -> list:
         header = ("收到小票，已识别以下信息，请确认："
                   if len(items) == 1
                   else f"识别到 {len(items)} 笔，请确认第 {index} 笔：")
+        raw_amount = item.get("amount")
+        try:
+            amount = float(raw_amount) if raw_amount not in (None, "") else None
+        except (TypeError, ValueError):
+            amount = None
         draft = _build_draft(
-            float(item.get("amount") or 0),
+            amount,
             item.get("category") or "其他",
             item.get("note") or "",
             "ocr",
@@ -813,14 +785,21 @@ def _render_draft_card() -> None:
 
         col1, col2 = st.columns(2)
         with col1:
+            draft_amount = draft.get("amount")
+            try:
+                default_amount = float(draft_amount) if draft_amount is not None else 0.0
+            except (TypeError, ValueError):
+                default_amount = 0.0
             amount = st.number_input(
                 "金额（元）",
                 min_value=0.0,
                 step=1.0,
                 format="%.2f",
-                value=float(draft.get("amount", 0)),
+                value=default_amount,
                 key=f"draft_amount_{draft_id}",
             )
+            if default_amount <= 0:
+                st.caption("⚠️ 未识别到金额，请手动填写后再确认入库")
         with col2:
             category_index = (categories.index(draft["category"])
                               if draft.get("category") in categories else len(categories) - 1)
@@ -861,7 +840,6 @@ def _render_draft_card() -> None:
                             _create_expense(
                                 amount, category, record_date.isoformat(), note,
                                 draft.get("source", "text"), draft)
-                            _refresh_derived_views()
                     content = _success_text(
                         amount, category, record_date.isoformat(), note,
                         draft=draft, source=draft.get("source", "text"),
@@ -962,7 +940,6 @@ def _render_uploaders() -> None:
                                 _create_expense(
                                     manual_amount, manual_category, date_str,
                                     "", "manual")
-                                _refresh_derived_views()
                         except Exception as exc:
                             st.error(f"⚠️ {_error_text(exc)}")
                             return
@@ -1229,7 +1206,6 @@ budget_snapshot = _budget_snapshot()
 ratio = float(budget_snapshot["ratio"])
 st.session_state["budget_ratio"] = ratio
 st.session_state["budget_snapshot"] = budget_snapshot
-st.session_state["expense_alert_snapshot"] = _expense_alert_snapshot()
 if not demo_mode:
     st.session_state["budget_ratio_pct"] = min(120, max(0, int(round(ratio * 100))))
 
@@ -1265,8 +1241,6 @@ last_mode = st.session_state.get("_last_view_mode")
 if last_mode is not None and last_mode != view_mode and view_mode == "💬 对话":
     st.session_state["force_scroll"] = True
 st.session_state["_last_view_mode"] = view_mode
-
-expense_alert.render(st.session_state.get("expense_alert_snapshot") or {})
 
 if view_mode == "📅 日历":
     if demo_mode:

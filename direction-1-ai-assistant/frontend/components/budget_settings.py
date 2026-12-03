@@ -2,16 +2,13 @@
 """
 预算设置（只属于预算模块）
 ==========================
-- 「月度总预算」页签：真实模式 GET /api/v1/budgets/{month} 回填，PUT 保存；
-  金额 0 走 DELETE 取消；演示模式只修改当前会话的模拟预算。
-- 「分类预算」页签：委托 components/category_budget.py，
-  新增 / 修改 / 删除都调用后端分类预算接口。
+- 真实模式：GET /api/v1/budgets/{month} 回填，PUT 保存；金额 0 走 DELETE 取消。
+- 演示模式：只修改当前会话的模拟预算，不请求后端。
 - 不修改全局 CSS、聊天布局、记账/流水/统计/OCR 等其他模块。
 """
 
 import streamlit as st
 
-from components import category_budget
 from services import api_client
 from utils import current_month_key, shift_month_key, to_error_message
 
@@ -101,14 +98,10 @@ def _render_real() -> None:
 
 
 def render(demo_mode: bool, current_budget: float) -> None:
-    """侧边栏预算设置入口：展开后分「月度总预算 / 分类预算」两个页签。"""
+    """侧边栏预算设置入口；展开后才显示表单。"""
     with st.expander("⚙️ 预算设置", expanded=False):
-        total_tab, category_tab = st.tabs(["月度总预算", "分类预算"])
-        with total_tab:
-            _notice()
-            if demo_mode:
-                _render_demo(current_budget)
-            else:
-                _render_real()
-        with category_tab:
-            category_budget.render_settings(demo_mode=demo_mode)
+        _notice()
+        if demo_mode:
+            _render_demo(current_budget)
+        else:
+            _render_real()

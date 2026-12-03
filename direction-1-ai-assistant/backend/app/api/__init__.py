@@ -8,6 +8,7 @@ from app.modules.receipts.router import router as receipts_router
 from app.modules.stats.router import router as stats_router
 
 router = APIRouter(prefix="/api/v1")
+
 router.include_router(expense_router)
 router.include_router(budget_router)
 router.include_router(category_router)
@@ -19,3 +20,13 @@ router.include_router(receipts_router)
 @router.get("/ping")
 def ping() -> dict[str, str]:
     return {"message": "pong"}
+
+
+__all__ = [
+    "category_router",
+    "budget_router",
+    "expense_router",
+    "query_router",
+    "receipts_router",
+    "stats_router",
+]

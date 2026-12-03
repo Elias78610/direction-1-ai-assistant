@@ -2,7 +2,6 @@
 
 import pytest
 
-from app.common.categories import CATEGORIES
 from app.modules.budget.models import CategoryBudget
 
 BASE = "/api/v1"
@@ -61,53 +60,6 @@ def test_list_returns_only_set_categories(client):
     assert body["month"] == "2026-11"
     assert {item["category"] for item in body["items"]} == {"餐饮", "交通"}
     assert len(body["items"]) == 2
-
-
-def test_category_budget_summary_and_include_all(client):
-    """列表应返回汇总；include_all=true 时补齐全部固定类别。"""
-    add_expense(client, "250.00", "2026-11-10T08:00:00", "餐饮")
-    add_expense(client, "100.00", "2026-11-10T09:00:00", "交通")
-    add_expense(client, "50.00", "2026-11-10T10:00:00", "其他")
-    set_category_budget(client, "2026-11", "餐饮", "300.00")
-    set_category_budget(client, "2026-11", "交通", "200.00")
-
-    body = client.get(f"{BASE}/budgets/2026-11/categories").json()
-    summary = body["summary"]
-    assert summary["total_budget"] == "500.00"
-    assert summary["total_spent"] == "350.00"
-    assert summary["remaining"] == "150.00"
-    assert summary["usage_percent"] == 70.0
-    assert summary["status"] == "normal"
-    assert summary["category_count"] == 2
-    assert summary["exceeded_count"] == 0
-    assert summary["unbudgeted_spent"] == "50.00"
-
-    all_body = client.get(
-        f"{BASE}/budgets/2026-11/categories?include_all=true").json()
-    assert len(all_body["items"]) == len(CATEGORIES)
-    by_category = {item["category"]: item for item in all_body["items"]}
-    assert by_category["餐饮"]["amount"] == "300.00"
-    assert by_category["餐饮"]["spent"] == "250.00"
-    assert by_category["其他"]["amount"] == "0.00"
-    assert by_category["其他"]["spent"] == "50.00"
-    assert by_category["其他"]["exceeded"] is False
-
-
-def test_category_budget_summary_exceeded_count(client):
-    """汇总应统计超支分类数量，并在 100% 时保持 warning。"""
-    add_expense(client, "300.00", "2026-11-10T08:00:00", "餐饮")
-    add_expense(client, "100.00", "2026-11-10T09:00:00", "交通")
-    set_category_budget(client, "2026-11", "餐饮", "100.00")
-    set_category_budget(client, "2026-11", "交通", "100.00")
-
-    body = client.get(f"{BASE}/budgets/2026-11/categories").json()
-    summary = body["summary"]
-    assert summary["status"] == "exceeded"
-    assert summary["exceeded_count"] == 1
-    by_category = {item["category"]: item for item in body["items"]}
-    assert by_category["餐饮"]["exceeded"] is True
-    assert by_category["交通"]["status"] == "warning"
-    assert by_category["交通"]["exceeded"] is False
 
 
 def test_unset_category_returns_404(client):
