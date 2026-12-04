@@ -397,7 +397,7 @@ def _build_draft(amount, category, note, source, header,
         category = "其他"
     return {
         "id": uuid.uuid4().hex[:8],
-        "amount": round(float(amount), 2),
+        "amount": round(float(amount), 2) if amount is not None else None,
         "category": category,
         "date": datetime.date.today().isoformat(),
         "note": note or "",
@@ -758,8 +758,13 @@ def _build_ocr_drafts(result: dict) -> list:
         header = ("收到小票，已识别以下信息，请确认："
                   if len(items) == 1
                   else f"识别到 {len(items)} 笔，请确认第 {index} 笔：")
+        raw_amount = item.get("amount")
+        try:
+            amount = float(raw_amount) if raw_amount not in (None, "") else None
+        except (TypeError, ValueError):
+            amount = None
         draft = _build_draft(
-            float(item.get("amount") or 0),
+            amount,
             item.get("category") or "其他",
             item.get("note") or "",
             "ocr",
@@ -813,14 +818,21 @@ def _render_draft_card() -> None:
 
         col1, col2 = st.columns(2)
         with col1:
+            draft_amount = draft.get("amount")
+            try:
+                default_amount = float(draft_amount) if draft_amount is not None else 0.0
+            except (TypeError, ValueError):
+                default_amount = 0.0
             amount = st.number_input(
                 "金额（元）",
                 min_value=0.0,
                 step=1.0,
                 format="%.2f",
-                value=float(draft.get("amount", 0)),
+                value=default_amount,
                 key=f"draft_amount_{draft_id}",
             )
+            if default_amount <= 0:
+                st.caption("⚠️ 未识别到金额，请手动填写后再确认入库")
         with col2:
             category_index = (categories.index(draft["category"])
                               if draft.get("category") in categories else len(categories) - 1)
