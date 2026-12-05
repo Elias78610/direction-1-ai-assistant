@@ -10,6 +10,9 @@ from app.modules.expense.models import Expense
 from app.modules.seed_marker import SeedMarker
 from scripts.seed_demo import seed_demo_data
 
+# 51 笔示例账单 + 2 笔票据（seed/demo_receipts.csv）
+EXPECTED_EXPENSES = 53
+
 
 def _month_key(moment: datetime, months_ago: int) -> str:
     index = moment.year * 12 + moment.month - 1 - months_ago
@@ -21,16 +24,25 @@ def test_seed_demo_is_idempotent_and_resettable(db_session):
     now = datetime(2026, 12, 5, 12, 0, 0)
 
     first = seed_demo_data(db_session, now=now)
-    assert first["expenses"] == 51
+    assert first["expenses"] == EXPECTED_EXPENSES
     assert first["budgets"] > 0
     assert first["skipped"] == 0
 
     rows = db_session.scalars(select(Expense)).all()
-    assert len(rows) == 51
+    assert len(rows) == EXPECTED_EXPENSES
     assert {row.spent_at.strftime("%Y-%m") for row in rows} == {
         _month_key(now, offset) for offset in range(3)
     }
     assert all(row.spent_at <= now for row in rows)
+
+    # 票据要落成 source=ocr 的账目，并带上 data/uploads/ 下的图片路径
+    ocr_rows = [row for row in rows if row.source == "ocr"]
+    assert len(ocr_rows) == 2
+    assert all(
+        row.image_path and row.image_path.startswith("data/uploads/demo/")
+        for row in ocr_rows
+    )
+
     total_budget = db_session.scalar(select(Budget))
     assert total_budget is not None
     assert db_session.scalar(select(func.count()).select_from(Budget)) == 1
@@ -56,15 +68,15 @@ def test_seed_demo_is_idempotent_and_resettable(db_session):
 
     repeated = seed_demo_data(db_session, now=now)
     assert repeated == {"expenses": 0, "budgets": 0, "skipped": 1}
-    assert db_session.scalar(select(func.count()).select_from(Expense)) == 51
+    assert db_session.scalar(select(func.count()).select_from(Expense)) == EXPECTED_EXPENSES
     assert db_session.scalar(
         select(SeedMarker).where(SeedMarker.name == "demo_expenses")
     ) is not None
 
     rebuilt = seed_demo_data(db_session, reset=True, now=now)
-    assert rebuilt["expenses"] == 51
+    assert rebuilt["expenses"] == EXPECTED_EXPENSES
     assert rebuilt["skipped"] == 0
-    assert db_session.scalar(select(func.count()).select_from(Expense)) == 51
+    assert db_session.scalar(select(func.count()).select_from(Expense)) == EXPECTED_EXPENSES
 
 
 def test_seed_demo_fills_expenses_when_only_budget_exists(db_session):
@@ -75,10 +87,10 @@ def test_seed_demo_fills_expenses_when_only_budget_exists(db_session):
 
     summary = seed_demo_data(db_session, now=now)
 
-    assert summary["expenses"] == 51
+    assert summary["expenses"] == EXPECTED_EXPENSES
     assert summary["budgets"] == 0  # 当月预算已存在，不重复写
     assert summary["skipped"] == 0
-    assert db_session.scalar(select(func.count()).select_from(Expense)) == 51
+    assert db_session.scalar(select(func.count()).select_from(Expense)) == EXPECTED_EXPENSES
 
 
 def test_seed_demo_skips_when_foreign_expenses_exist(db_session):
@@ -115,9 +127,9 @@ def test_seed_demo_reseeds_when_rows_deleted_but_marker_remains(db_session):
 
     summary = seed_demo_data(db_session, now=now)
 
-    assert summary["expenses"] == 51
+    assert summary["expenses"] == EXPECTED_EXPENSES
     assert summary["skipped"] == 0
-    assert db_session.scalar(select(func.count()).select_from(Expense)) == 51
+    assert db_session.scalar(select(func.count()).select_from(Expense)) == EXPECTED_EXPENSES
 
 
 def test_seed_demo_repairs_budget_when_only_budget_deleted(db_session):
