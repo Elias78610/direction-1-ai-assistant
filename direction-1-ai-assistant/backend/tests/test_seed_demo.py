@@ -3,7 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 
 from app.modules.budget.models import Budget, CategoryBudget
 from app.modules.expense.models import Expense
@@ -77,17 +77,22 @@ def test_seed_demo_fills_expenses_when_only_budget_exists(db_session):
     assert db_session.scalar(select(func.count()).select_from(Expense)) == 51
 
 
-def test_seed_demo_fills_budget_when_expenses_exist(db_session):
-    """库里有账目、但没有当月预算时，预算仍然要补进来。"""
+def test_seed_demo_skips_when_foreign_expenses_exist(db_session):
+    """库里有非演示账目且没有当月预算时，不拿这些账目反推预算。"""
     now = datetime(2026, 12, 5, 12, 0, 0)
-    seed_demo_data(db_session, now=now)
-
-    db_session.execute(delete(CategoryBudget))
-    db_session.execute(delete(Budget))
+    db_session.add(
+        Expense(
+            amount=Decimal("88.00"),
+            category="餐饮",
+            spent_at=now.replace(day=1),
+            note="手工录入",
+            source="manual",
+        )
+    )
     db_session.commit()
 
     summary = seed_demo_data(db_session, now=now)
 
-    assert summary["expenses"] == 0  # 账单已满，不重复
-    assert summary["budgets"] > 0
-    assert db_session.scalar(select(func.count()).select_from(Budget)) == 1
+    assert summary == {"expenses": 0, "budgets": 0, "skipped": 1}
+    assert db_session.scalar(select(func.count()).select_from(Expense)) == 1
+    assert db_session.scalar(select(func.count()).select_from(Budget)) == 0
