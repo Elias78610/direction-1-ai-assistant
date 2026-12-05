@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -9,10 +10,11 @@ from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.middleware import RequestContextMiddleware
-from app.db.session import Base, engine
+from app.db.session import Base, SessionLocal, engine
 from app.modules import Expense  # noqa: F401  导入模型以注册表结构
 
 setup_logging(settings.log_level)
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -23,6 +25,15 @@ async def lifespan(app: FastAPI):
     测试可以完全使用 SQLite，不依赖 MySQL。
     """
     Base.metadata.create_all(engine)
+
+    # 演示数据：仅在账本为空时写入，重复启动不会重复插入
+    if settings.seed_demo:
+        from scripts.seed_demo import seed_demo_data
+
+        with SessionLocal() as db:
+            summary = seed_demo_data(db)
+        if summary["skipped"] == 0:
+            logger.info("演示数据已写入：%s", summary)
     yield
 
 

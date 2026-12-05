@@ -34,6 +34,8 @@ services:
       TZ: Asia/Shanghai
       DATABASE_URL: mysql+pymysql://${MYSQL_USER}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE}?charset=utf8mb4
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8501}
+      # 演示数据：首次启动自动写入示例账单与预算（设 0 关闭）
+      SEED_DEMO: ${SEED_DEMO:-1}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_API_BASE: ${LLM_API_BASE:-https://api.deepseek.com/v1}
       LLM_MODEL: ${LLM_MODEL:-deepseek-chat}

@@ -16,6 +16,7 @@
 | 账目管理 | 已完成（后端 CRUD + 前端流水编辑 / 删除） |
 | 环境搭建（前后端 + MySQL + Docker） | 已完成 |
 | 后端回归测试 | 已完成 87 条（pytest + 内存 SQLite） |
+| 演示数据（示例账单 + 预算，启动自动写入） | 已完成 |
 
 接口契约见 [docs/api.md](direction-1-ai-assistant/docs/api.md)。
 
@@ -91,6 +92,21 @@ docker compose up -d --build
 > 主机 3306 端口可能已被占用，MySQL 容器默认映射到 **13306**，可在 `.env` 中通过 `MYSQL_HOST_PORT` 调整。
 
 更多命令（日志、重启、新增依赖等）见 [docs/development.md](direction-1-ai-assistant/docs/development.md)。
+
+## 演示数据（开箱即用）
+
+评审不需要手工造数据：首次 `docker compose up` 时，后端检测到账本为空，会自动写入
+**51 笔覆盖本月及前两个月的示例账单 + 当月预算**，打开页面就能看到流水、分类统计、查账结果与预算提醒。
+
+- 数据文件：[`backend/seed/demo_expenses.csv`](direction-1-ai-assistant/backend/seed/demo_expenses.csv)。
+  每行记录「距当前月数 + 月内日期 + 时分」，导入时换算成真实日期；当前月日期会限制在今天及以前，因此任何一天运行都能看到本月及前两个月的数据，不会出现未来账单或因日期写死而过期。
+- 预算按当月示例支出反推，同屏可见 **正常 / 80% 预警 / 超支** 三种状态，不需要自己再设一遍；日期会随启动月份平移。
+- 手动重建：`docker compose exec backend uv run python -m scripts.seed_demo --reset`
+- 关闭自动写入：`.env` 里设 `SEED_DEMO=0`
+
+幂等说明：只在账本为空时写入，重复启动不会重复插入，也不会覆盖你自己录入的数据。
+
+建议评审按 [演示场景清单](direction-1-ai-assistant/docs/demo-scenarios.md) 操作：先看预置流水和统计，再试自然语言记账、缺字段提示、自然语言查账与非法账单校验。文档里的预期日期会随运行日期动态变化；查询结果由已导入的真实账单聚合得出。
 
 ## 环境变量
 

@@ -26,6 +26,9 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:8501"
 
+    # 演示数据：启动时若账本为空，自动写入示例账单与预算（容器里由 compose 注入）
+    seed_demo: bool = False
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

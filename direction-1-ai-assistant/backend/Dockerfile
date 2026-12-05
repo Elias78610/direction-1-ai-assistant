@@ -11,6 +11,8 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen
 
 COPY app ./app
+COPY scripts ./scripts
+COPY seed ./seed
 COPY tests ./tests
 
 EXPOSE 8000
