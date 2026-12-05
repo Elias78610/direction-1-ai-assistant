@@ -97,6 +97,37 @@ docker compose up -d --build
 
 更多命令（日志、重启、新增依赖等）见 [docs/development.md](direction-1-ai-assistant/docs/development.md)。
 
+## 端口与数据持久化
+
+### 端口
+
+| 服务 | 容器内 | 宿主机 |
+|---|---|---|
+| 前端 | `8501` | `8501` |
+| 后端 | `8000` | `8000` |
+| MySQL | `3306` | `127.0.0.1:13306` |
+
+MySQL 只绑定本机 `127.0.0.1`，局域网其他机器不能直接连接。
+
+### 持久化路径
+
+| 数据 | 宿主机 | 容器内 |
+|---|---|---|
+| MySQL 数据 | Docker 命名卷 `mysql_data` | `/var/lib/mysql` |
+| 小票 / 截图 | `direction-1-ai-assistant/data/uploads/` | `/app/data/uploads/` |
+
+- `docker compose down` 会停止容器，但**保留** MySQL 命名卷和 `data/uploads/`
+- `docker compose down -v` 会删除 `mysql_data` 命名卷，数据库数据会丢失
+- 删除或重建 `data/uploads/` 会丢失已上传的小票图片，但不会影响账目记录
+
+### 环境变量
+
+环境变量统一写在 `direction-1-ai-assistant/.env`，模板见 `.env.example`。修改后需要重建对应容器：
+
+```bash
+docker compose up -d --force-recreate backend
+```
+
 ## 运行测试
 
 ```bash
