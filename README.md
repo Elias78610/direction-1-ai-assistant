@@ -57,15 +57,18 @@ MySQL 8.0 (:3306，主机映射 13306)
     ├── .env.example              # 环境变量模板（复制为 .env 后填写）
     ├── docs/
     │   ├── api.md                # 前后端接口契约（唯一约定）
-    │   └── development.md        # 开发环境与常用命令
+    │   ├── development.md        # 开发环境与常用命令
+    │   └── demo-scenarios.md     # 评审演示场景与操作步骤
     ├── backend/                  # FastAPI 服务，uv 管理依赖
     │   ├── Dockerfile
+    │   ├── scripts/              # 演示数据导入脚本
+    │   ├── seed/                 # 演示账单 CSV
     │   ├── tests/                # pytest 回归测试（内存 SQLite）
     │   └── app/
     │       ├── main.py           # 应用入口与健康检查
     │       ├── core/             # 配置、异常、日志、参数校验、LLM 客户端
     │       ├── db/session.py     # 数据库连接
-    │       └── modules/          # 业务模块（账目、统计、预算、查账、OCR）
+    │       └── modules/          # 业务模块（账目、统计、预算、查账、OCR、异常支出）
     ├── frontend/                 # Streamlit 前端，uv 管理依赖
     │   ├── Dockerfile
     │   ├── app.py                # 页面入口
@@ -80,7 +83,7 @@ MySQL 8.0 (:3306，主机映射 13306)
 
 ```bash
 cd direction-1-ai-assistant
-cp .env.example .env        # 填写数据库密码与 LLM Key
+cp .env.example .env        # 填写数据库密码、LLM Key 与 OCR 视觉模型配置
 docker compose up -d --build
 ```
 
@@ -93,6 +96,14 @@ docker compose up -d --build
 > 主机 3306 端口可能已被占用，MySQL 容器默认映射到 **13306**，可在 `.env` 中通过 `MYSQL_HOST_PORT` 调整。
 
 更多命令（日志、重启、新增依赖等）见 [docs/development.md](direction-1-ai-assistant/docs/development.md)。
+
+## 运行测试
+
+```bash
+docker compose exec -T backend uv run pytest -q
+```
+
+预期：`104 passed`。
 
 ## 演示数据（开箱即用）
 
@@ -108,7 +119,7 @@ docker compose up -d --build
 - 手动重建：`docker compose exec backend uv run python -m scripts.seed_demo --reset`
 - 关闭自动写入：`.env` 里设 `SEED_DEMO=0`
 
-幂等说明：导入后会在 `seed_markers` 表写一条来源标记。重启时——**有标记**说明就是演示数据，只做体检（预算被删了会自动补回）；**没有标记但库里有账目**说明是你自己录的或旧数据，跳过并打一条 warning，既不覆盖、也不拿它反推预算。需要干净的演示数据请执行 `--reset`。
+幂等说明：导入后会在 `seed_markers` 表写一条来源标记。重启时——**有标记**说明就是演示数据，会做基础检查；**没有标记但库里有账目**说明是你自己录的或旧数据，跳过并打一条 warning，既不覆盖、也不拿它反推预算。手动改过预算或账目后，推荐直接执行 `--reset` 重建完整演示数据，不要依赖自动修复。
 
 建议评审按 [演示场景清单](direction-1-ai-assistant/docs/demo-scenarios.md) 操作：先看预置流水和统计，再试自然语言记账、缺字段提示、自然语言查账与非法账单校验。文档里的预期日期会随运行日期动态变化；查询结果由已导入的真实账单聚合得出。
 
@@ -120,6 +131,7 @@ docker compose up -d --build
 | `DATABASE_URL` | 后端连接串（容器内由 compose 自动覆盖为 mysql 服务地址） |
 | `LLM_API_KEY` / `LLM_API_BASE` / `LLM_MODEL` | 文本模型；默认 DeepSeek `deepseek-chat`，也可用通义 `qwen-plus` |
 | `VISION_API_KEY` / `VISION_API_BASE` / `VISION_MODEL` | 小票 OCR 视觉模型；推荐通义 `qwen3-vl-plus`，Base 为 `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+| `SEED_DEMO` | 启动时是否自动写入演示数据；`1` 开启（默认），`0` 关闭 |
 | `CORS_ORIGINS` | 允许跨域的前端地址，多个用逗号分隔 |
 
 模型选择注意：
@@ -150,13 +162,14 @@ docker compose up -d --build
 
 - 接口契约：[docs/api.md](direction-1-ai-assistant/docs/api.md)
 - 开发环境说明：[docs/development.md](direction-1-ai-assistant/docs/development.md)
+- 演示场景清单：[docs/demo-scenarios.md](direction-1-ai-assistant/docs/demo-scenarios.md)
 
 ---
 
 ## 前端模块
 
 - 代码位于 `direction-1-ai-assistant/frontend/`，基于 **Streamlit**
-- 功能：自然语言记账、小票 OCR 上传（多笔确认）、手动补录、确认卡片、日历视图、统计图表、总预算 / 分类预算提醒、自然语言查账、流水筛选 / 编辑 / 删除
+- 功能：自然语言记账、小票 OCR 上传（多笔确认）、手动补录、确认卡片、日历视图、统计图表、环比 / 同比突增提示、异常支出清单 / 标记、总预算 / 分类预算提醒、自然语言查账、流水筛选 / 编辑 / 删除
 - 演示模式：设置 `LEDGER_DEMO_MODE=1` 时使用内置 Mock 数据；关闭后按接口契约调用后端
 - 后端地址：容器内由 `BACKEND_URL` 注入（`http://backend:8000`），本地可用 `LEDGER_API_BASE_URL` 覆盖
 - 接口契约：[docs/api.md](direction-1-ai-assistant/docs/api.md)
@@ -174,3 +187,5 @@ docker compose up -d --build
 | 流水 / 预算 | `GET /api/v1/expenses`、`GET/PUT/DELETE /api/v1/budgets/{month}` |
 | 分类预算 | `GET/PUT/DELETE /api/v1/budgets/{month}/categories[/{category}]` |
 | 统计 | `GET /api/v1/stats/summary`、`GET /api/v1/stats/categories`、`GET /api/v1/stats/trend` |
+| 环比 / 同比提示 | `GET /api/v1/stats/alerts` |
+| 异常支出 | `GET /api/v1/anomalies`、`POST/DELETE /api/v1/anomalies/{expense_id}`、`GET/PUT /api/v1/anomalies/settings` |
