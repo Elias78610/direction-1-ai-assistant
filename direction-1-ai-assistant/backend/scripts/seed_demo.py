@@ -113,12 +113,20 @@ def _resolve_spent_at(
     months_ago: int,
     day_of_month: int,
     hhmm: str | None,
+    *,
+    spread_current_month: bool = True,
 ) -> datetime:
-    """将相对月份和月内日期换算为本地时间，当前月日期不会落在未来。"""
-    hour, minute = 12, 0
+    """将相对月份和月内日期换算为本地时间，当前月日期不会落在未来。
+
+    ``spread_current_month`` 只对合成账单生效：把 1..30 等比压到今天，避免几十笔
+    全堆在「今天」。票据是带真实时间的单据，调用方应传 False，让日期忠于票面。
+    """
+    hour, minute, second = 12, 0, 0
     if hhmm:
-        parts = hhmm.split(":")
-        hour, minute = int(parts[0]), int(parts[1])
+        parts = [int(part) for part in hhmm.split(":")]
+        hour, minute = parts[0], parts[1]
+        if len(parts) > 2:
+            second = parts[2]
 
     month_index = now.year * 12 + now.month - 1 - max(months_ago, 0)
     year, zero_based_month = divmod(month_index, 12)
@@ -126,11 +134,11 @@ def _resolve_spent_at(
     last_day = calendar.monthrange(year, month)[1]
     day = min(max(day_of_month, 1), last_day)
     if months_ago == 0:
-        # 当月：把 CSV 里 1..30 的日期等比压缩到今天，避免整月账单全堆在“今天”
-        span = max(now.day - 1, 1)
-        day = 1 + round((day - 1) * span / 29)
+        if spread_current_month:
+            span = max(now.day - 1, 1)
+            day = 1 + round((day - 1) * span / 29)
         day = min(max(day, 1), now.day)
-    spent_at = datetime(year, month, day, hour, minute, 0)
+    spent_at = datetime(year, month, day, hour, minute, second)
     if months_ago == 0 and spent_at > now:
         # 今天的账但时间晚于此刻：回退到当前时刻，保证不出现未来时间
         return now
@@ -205,6 +213,7 @@ def _insert_receipts(db: Session, now: datetime) -> int:
                     int(row["months_ago"]),
                     int(row["day"]),
                     row.get("time"),
+                    spread_current_month=False,
                 ),
                 note=(row.get("note") or "").strip() or None,
                 source="ocr",
