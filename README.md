@@ -104,7 +104,7 @@ docker compose up -d --build
 - 手动重建：`docker compose exec backend uv run python -m scripts.seed_demo --reset`
 - 关闭自动写入：`.env` 里设 `SEED_DEMO=0`
 
-幂等说明：只在账本为空时写入。库里已有账目时（无论是你自己录的还是上次的旧数据），自动导入会跳过并在日志里打一条 warning，不会覆盖；需要干净的演示数据请执行 `--reset`。
+幂等说明：导入后会在 `seed_markers` 表写一条来源标记。重启时——**有标记**说明就是演示数据，只做体检（预算被删了会自动补回）；**没有标记但库里有账目**说明是你自己录的或旧数据，跳过并打一条 warning，既不覆盖、也不拿它反推预算。需要干净的演示数据请执行 `--reset`。
 
 建议评审按 [演示场景清单](direction-1-ai-assistant/docs/demo-scenarios.md) 操作：先看预置流水和统计，再试自然语言记账、缺字段提示、自然语言查账与非法账单校验。文档里的预期日期会随运行日期动态变化；查询结果由已导入的真实账单聚合得出。
 

@@ -3,10 +3,11 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app.modules.budget.models import Budget, CategoryBudget
 from app.modules.expense.models import Expense
+from app.modules.seed_marker import SeedMarker
 from scripts.seed_demo import seed_demo_data
 
 
@@ -56,6 +57,9 @@ def test_seed_demo_is_idempotent_and_resettable(db_session):
     repeated = seed_demo_data(db_session, now=now)
     assert repeated == {"expenses": 0, "budgets": 0, "skipped": 1}
     assert db_session.scalar(select(func.count()).select_from(Expense)) == 51
+    assert db_session.scalar(
+        select(SeedMarker).where(SeedMarker.name == "demo_expenses")
+    ) is not None
 
     rebuilt = seed_demo_data(db_session, reset=True, now=now)
     assert rebuilt["expenses"] == 51
@@ -96,3 +100,38 @@ def test_seed_demo_skips_when_foreign_expenses_exist(db_session):
     assert summary == {"expenses": 0, "budgets": 0, "skipped": 1}
     assert db_session.scalar(select(func.count()).select_from(Expense)) == 1
     assert db_session.scalar(select(func.count()).select_from(Budget)) == 0
+    assert db_session.scalar(
+        select(SeedMarker).where(SeedMarker.name == "demo_expenses")
+    ) is None
+
+
+def test_seed_demo_reseeds_when_rows_deleted_but_marker_remains(db_session):
+    """账目被删空但标记还在时，应重新导入，而不是当成“已完成”。"""
+    now = datetime(2026, 12, 5, 12, 0, 0)
+    seed_demo_data(db_session, now=now)
+
+    db_session.execute(delete(Expense))
+    db_session.commit()
+
+    summary = seed_demo_data(db_session, now=now)
+
+    assert summary["expenses"] == 51
+    assert summary["skipped"] == 0
+    assert db_session.scalar(select(func.count()).select_from(Expense)) == 51
+
+
+def test_seed_demo_repairs_budget_when_only_budget_deleted(db_session):
+    """账目和标记都在、只删了预算时，应把预算补回来。"""
+    now = datetime(2026, 12, 5, 12, 0, 0)
+    seed_demo_data(db_session, now=now)
+
+    db_session.execute(delete(CategoryBudget))
+    db_session.execute(delete(Budget))
+    db_session.commit()
+
+    summary = seed_demo_data(db_session, now=now)
+
+    assert summary["expenses"] == 0  # 账目不动
+    assert summary["budgets"] == 6   # 1 条总预算 + 5 条分类预算
+    assert summary["skipped"] == 0
+    assert db_session.scalar(select(func.count()).select_from(Budget)) == 1
