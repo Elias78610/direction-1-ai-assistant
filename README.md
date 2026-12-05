@@ -97,10 +97,13 @@ docker compose up -d --build
 ## 演示数据（开箱即用）
 
 评审不需要手工造数据：首次 `docker compose up` 时，后端检测到账本为空，会自动写入
-**51 笔覆盖本月及前两个月的示例账单 + 当月预算**，打开页面就能看到流水、分类统计、查账结果与预算提醒。
+**53 笔覆盖本月及前两个月的示例账单（含 2 笔票据识别结果）+ 当月预算**，打开页面就能看到流水、分类统计、查账结果与预算提醒。
 
 - 数据文件：[`backend/seed/demo_expenses.csv`](direction-1-ai-assistant/backend/seed/demo_expenses.csv)。
   每行记录「距当前月数 + 月内日期 + 时分」，导入时换算成真实日期；当前月日期会限制在今天及以前，因此任何一天运行都能看到本月及前两个月的数据，不会出现未来账单或因日期写死而过期。
+- 示例票据：[`backend/seed/demo_receipts.csv`](direction-1-ai-assistant/backend/seed/demo_receipts.csv)
+  与 [`backend/seed/receipts/`](direction-1-ai-assistant/backend/seed/receipts/)。两张图会复制进 `data/uploads/demo/`，
+  并登记成 `source=ocr` 的账目，因此**没配视觉模型也能在流水里看到 OCR 识别结果**；配了模型则可以现场上传同一张图重跑识别。
 - 预算按当月示例支出反推，同屏可见 **正常 / 80% 预警 / 超支** 三种状态，不需要自己再设一遍；日期会随启动月份平移。
 - 手动重建：`docker compose exec backend uv run python -m scripts.seed_demo --reset`
 - 关闭自动写入：`.env` 里设 `SEED_DEMO=0`

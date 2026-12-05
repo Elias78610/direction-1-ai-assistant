@@ -21,6 +21,7 @@ import argparse
 import calendar
 import csv
 import logging
+import shutil
 from datetime import datetime, time
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -37,6 +38,11 @@ logger = logging.getLogger(__name__)
 
 SEED_DIR = Path(__file__).resolve().parent.parent / "seed"
 EXPENSES_CSV = SEED_DIR / "demo_expenses.csv"
+RECEIPTS_CSV = SEED_DIR / "demo_receipts.csv"
+RECEIPT_DIR = SEED_DIR / "receipts"
+
+# 票据图片要落到上传目录，账目的 image_path 才符合接口契约（必须以 data/uploads/ 开头）
+UPLOAD_DIR = Path("data/uploads")
 
 # 标记名与版本：用来判断「库里的数据是不是本脚本导入的」
 SEED_NAME = "demo_expenses"
@@ -156,6 +162,60 @@ def _insert_expenses(db: Session, now: datetime) -> int:
     return inserted
 
 
+def _read_receipts() -> list[dict[str, str]]:
+    """读取示例票据清单；没有文件时返回空列表。"""
+    if not RECEIPTS_CSV.exists():
+        return []
+    with RECEIPTS_CSV.open(encoding="utf-8-sig", newline="") as handle:
+        return [row for row in csv.DictReader(handle) if (row.get("image") or "").strip()]
+
+
+def _insert_receipts(db: Session, now: datetime) -> int:
+    """把示例票据登记成 source=ocr 的账目。
+
+    图片从 ``seed/receipts/`` 复制到 ``data/uploads/demo/``，账目的 image_path 才符合
+    接口契约（必须以 data/uploads/ 开头）。这样即使评审机器没配视觉模型，
+    流水里也能看到「OCR 识别结果 + 原图」，而不是只有一次 503。
+    """
+    target_dir = UPLOAD_DIR / "demo"
+    inserted = 0
+
+    for row in _read_receipts():
+        image = row["image"].strip()
+        source_path = RECEIPT_DIR / image
+        if not source_path.exists():
+            logger.warning("示例票据文件不存在，跳过：%s", source_path)
+            continue
+
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target_path = target_dir / image
+        if not target_path.exists():
+            shutil.copyfile(source_path, target_path)
+
+        category = (row.get("category") or "").strip()
+        if category not in CATEGORIES:
+            raise ValueError(f"示例票据里的类别不合法：{category!r}，必须是 {CATEGORIES}")
+
+        db.add(
+            Expense(
+                amount=Decimal(row["amount"].strip()).quantize(TWO_PLACES),
+                category=category,
+                spent_at=_resolve_spent_at(
+                    now,
+                    int(row["months_ago"]),
+                    int(row["day"]),
+                    row.get("time"),
+                ),
+                note=(row.get("note") or "").strip() or None,
+                source="ocr",
+                raw_text=(row.get("raw_text") or "").strip() or None,
+                image_path=target_path.as_posix(),
+            )
+        )
+        inserted += 1
+    return inserted
+
+
 def _insert_budgets(db: Session, now: datetime) -> int:
     """按「当月已花」反推预算，让预警与超支两种状态都能在页面上看到。"""
     month = now.strftime("%Y-%m")
@@ -219,11 +279,16 @@ def seed_demo_data(
         db.execute(delete(Expense))
         db.commit()
         expenses = _insert_expenses(db, moment)
+        receipts = _insert_receipts(db, moment)
+        expenses += receipts
         db.flush()  # sessionmaker 关闭了 autoflush，预算统计需要先落库
         budgets = _insert_budgets(db, moment)
         db.add(SeedMarker(name=SEED_NAME, version=SEED_VERSION, seeded_at=moment))
         db.commit()
-        logger.info("演示数据重建完成：%s 笔账单，%s 条预算", expenses, budgets)
+        logger.info(
+            "演示数据重建完成：%s 笔账单（含 %s 笔票据）、%s 条预算",
+            expenses, receipts, budgets,
+        )
         return {"expenses": expenses, "budgets": budgets, "skipped": 0}
 
     marker = _get_marker(db)
@@ -266,6 +331,8 @@ def seed_demo_data(
         db.flush()
 
     expenses = _insert_expenses(db, moment)
+    receipts = _insert_receipts(db, moment)
+    expenses += receipts
     db.flush()  # sessionmaker 关闭了 autoflush，预算统计需要先落库
 
     budgets = 0
@@ -277,7 +344,10 @@ def seed_demo_data(
 
     db.add(SeedMarker(name=SEED_NAME, version=SEED_VERSION, seeded_at=moment))
     db.commit()
-    logger.info("演示数据写入完成：%s 笔账单，%s 条预算", expenses, budgets)
+    logger.info(
+        "演示数据写入完成：%s 笔账单（含 %s 笔票据）、%s 条预算",
+        expenses, receipts, budgets,
+    )
     return {"expenses": expenses, "budgets": budgets, "skipped": 0}
 
 
