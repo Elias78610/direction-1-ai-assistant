@@ -1,7 +1,7 @@
 # 接口契约 v1
 
 > 状态：v1 已生效（2026-11-24）
-> 最后更新：2026-12-01  
+> 最后更新：2026-12-05  
 > 适用范围：前后端联调、Mock 替换、接口评审
 
 本文档是前后端唯一的接口约定。代码与文档不一致时，以本文档为准，并同步修正代码。
@@ -612,6 +612,74 @@ Content-Type: multipart/form-data
 - 每笔都需要用户确认后再入库
 - 确认入库时调用 `POST /api/v1/expenses`，`source=ocr` 时必须携带 `image_path`（OCR 接口返回的路径）；后端校验路径必须位于 `data/uploads/` 下
 - 识别失败返回 `400` 或 `503`，前端降级为手动录入
+
+### 4.5 异常支出管理
+
+状态：已实现（后端自动检测 + 人工标记，前端流水页已接入）。
+
+```
+GET    /api/v1/anomalies?start&end&limit&offset
+POST   /api/v1/anomalies/{expense_id}
+DELETE /api/v1/anomalies/{expense_id}
+GET    /api/v1/anomalies/settings
+PUT    /api/v1/anomalies/settings
+```
+
+自动检测规则：
+
+- 单笔支出金额 **大于** 该分类当月预算的 80% 时，标记为自动异常
+- 刚好 80% 不触发
+- 分类没有预算时不自动标记
+- 自动检测开关关闭后，只返回人工标记
+
+手动标记请求：
+
+```json
+{"reason": "可选原因"}
+```
+
+设置请求：
+
+```json
+{"auto_detect_enabled": true}
+```
+
+清单成功返回：
+
+```json
+{
+  "start": "2026-12-01T00:00:00",
+  "end": "2026-12-31T23:59:59",
+  "total": 1,
+  "auto_detect_enabled": true,
+  "manual_count": 0,
+  "auto_count": 1,
+  "items": [
+    {
+      "id": 12,
+      "amount": "90.00",
+      "category": "餐饮",
+      "spent_at": "2026-12-03T12:00:00",
+      "note": "聚餐",
+      "source": "manual",
+      "raw_text": null,
+      "image_path": null,
+      "anomaly_reason": "单笔 ¥90.00 超过「餐饮」分类预算的 80%（阈值 ¥80.00）",
+      "anomaly_source": "auto",
+      "marked_at": null
+    }
+  ]
+}
+```
+
+规则：
+
+- 账目不存在、未标记异常返回 `404`
+- 取消自动异常会写入忽略记录，后续不再重复提示
+- 取消人工标记会删除标记；如果该笔同时满足自动规则，会写入忽略记录，避免立即重新出现
+- `limit` 1–500，默认 200；`offset` ≥ 0
+- `start` / `end` 使用统一时间参数规则，`end` 传日期时包含当天
+- `start` 晚于 `end` 返回 `400 BAD_REQUEST`
 
 ## 5. 前端调用
 

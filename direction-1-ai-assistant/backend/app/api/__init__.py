@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.categories import router as category_router
+from app.modules.anomalies.router import router as anomaly_router
 from app.modules.budget.router import router as budget_router
 from app.modules.expense.router import router as expense_router
 from app.modules.query.router import router as query_router
@@ -14,6 +15,7 @@ router.include_router(category_router)
 router.include_router(stats_router)
 router.include_router(query_router)
 router.include_router(receipts_router)
+router.include_router(anomaly_router)
 
 
 @router.get("/ping")
