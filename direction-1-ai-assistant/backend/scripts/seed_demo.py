@@ -210,12 +210,23 @@ def seed_demo_data(
         logger.info("演示数据重建完成：%s 笔账单，%s 条预算", expenses, budgets)
         return {"expenses": expenses, "budgets": budgets, "skipped": 0}
 
+    existing = db.scalar(select(func.count()).select_from(Expense)) or 0
     expenses = 0
-    if not (db.scalar(select(func.count()).select_from(Expense)) or 0):
-        expenses = _insert_expenses(db, moment)
-        db.flush()
-
     budgets = 0
+
+    if existing:
+        # 已有账目：可能是旧演示数据，也可能是手工录入。
+        # 此时不再自动补预算——用非演示账目反推预算，金额会和实际支出对不上，
+        # 看起来就像“演示数据和原有数据冲突”。要干净的演示数据请显式执行 --reset。
+        logger.warning(
+            "检测到已有 %s 笔账目，跳过自动导入；需要干净的演示数据请执行 --reset",
+            existing,
+        )
+        return {"expenses": 0, "budgets": 0, "skipped": 1}
+
+    expenses = _insert_expenses(db, moment)
+    db.flush()  # sessionmaker 关闭了 autoflush，预算统计需要先落库
+
     has_month_budget = db.scalar(
         select(func.count()).select_from(Budget).where(Budget.month == month)
     ) or 0
@@ -223,12 +234,8 @@ def seed_demo_data(
         budgets = _insert_budgets(db, moment)
 
     db.commit()
-
-    if expenses or budgets:
-        logger.info("演示数据写入完成：%s 笔账单，%s 条预算", expenses, budgets)
-        return {"expenses": expenses, "budgets": budgets, "skipped": 0}
-
-    return {"expenses": 0, "budgets": 0, "skipped": 1}
+    logger.info("演示数据写入完成：%s 笔账单，%s 条预算", expenses, budgets)
+    return {"expenses": expenses, "budgets": budgets, "skipped": 0}
 
 
 def main() -> int:
