@@ -31,11 +31,16 @@ from sqlalchemy.orm import Session
 from app.common.categories import CATEGORIES
 from app.modules.budget.models import Budget, CategoryBudget
 from app.modules.expense.models import Expense
+from app.modules.seed_marker import SeedMarker
 
 logger = logging.getLogger(__name__)
 
 SEED_DIR = Path(__file__).resolve().parent.parent / "seed"
 EXPENSES_CSV = SEED_DIR / "demo_expenses.csv"
+
+# 标记名与版本：用来判断「库里的数据是不是本脚本导入的」
+SEED_NAME = "demo_expenses"
+SEED_VERSION = "1"
 
 TWO_PLACES = Decimal("0.01")
 
@@ -184,6 +189,11 @@ def _insert_budgets(db: Session, now: datetime) -> int:
     return created
 
 
+def _get_marker(db: Session) -> SeedMarker | None:
+    """按名称取标记；不用 Session.get，避免主键参数写死。"""
+    return db.scalar(select(SeedMarker).where(SeedMarker.name == SEED_NAME))
+
+
 def seed_demo_data(
     db: Session,
     *,
@@ -192,13 +202,18 @@ def seed_demo_data(
 ) -> dict[str, int]:
     """写入演示数据；返回 {"expenses": n, "budgets": n, "skipped": 0|1}。
 
-    账目与预算分别判断：库里只有预算（或只有账目）时，另一部分照样补齐，
-    不会被残留的一条数据整体拦住。
+    判断依据是 ``seed_markers`` 里的来源标记，而不是「有没有数据」：
+
+    - 有标记：说明库里就是本脚本导入的演示数据，直接跳过（不再报警）；
+    - 无标记但有账目：说明是用户自己录入或旧数据，跳过并提示用 --reset，
+      绝不拿这些账目反推预算；
+    - 无标记且账本为空：正常导入并写入标记。
     """
     moment = (now or datetime.now()).replace(microsecond=0)
     month = moment.strftime("%Y-%m")
 
     if reset:
+        db.execute(delete(SeedMarker))
         db.execute(delete(CategoryBudget))
         db.execute(delete(Budget))
         db.execute(delete(Expense))
@@ -206,33 +221,61 @@ def seed_demo_data(
         expenses = _insert_expenses(db, moment)
         db.flush()  # sessionmaker 关闭了 autoflush，预算统计需要先落库
         budgets = _insert_budgets(db, moment)
+        db.add(SeedMarker(name=SEED_NAME, version=SEED_VERSION, seeded_at=moment))
         db.commit()
         logger.info("演示数据重建完成：%s 笔账单，%s 条预算", expenses, budgets)
         return {"expenses": expenses, "budgets": budgets, "skipped": 0}
 
-    existing = db.scalar(select(func.count()).select_from(Expense)) or 0
-    expenses = 0
-    budgets = 0
+    marker = _get_marker(db)
+    expense_count = db.scalar(select(func.count()).select_from(Expense)) or 0
 
-    if existing:
-        # 已有账目：可能是旧演示数据，也可能是手工录入。
-        # 此时不再自动补预算——用非演示账目反推预算，金额会和实际支出对不上，
-        # 看起来就像“演示数据和原有数据冲突”。要干净的演示数据请显式执行 --reset。
+    if marker is not None and expense_count > 0:
+        # 就是自己导入的那份数据，正常状态；但如果当月预算被删了要补回来，
+        # 因为账目已确认是演示数据，反推预算不会和别的数据混淆。
+        has_month_budget = db.scalar(
+            select(func.count()).select_from(Budget).where(Budget.month == month)
+        ) or 0
+        repaired = 0
+        if not has_month_budget:
+            repaired = _insert_budgets(db, moment)
+            db.commit()
+
+        logger.info(
+            "演示数据已就绪（%s 写入，%s 笔账目）%s",
+            marker.seeded_at.strftime("%Y-%m-%d %H:%M"),
+            expense_count,
+            f"，已补写 {repaired} 条预算" if repaired else "，跳过导入",
+        )
+        return {"expenses": 0, "budgets": repaired,
+                "skipped": 0 if repaired else 1}
+
+    if marker is None and expense_count > 0:
+        # 库里有账目，但不是本脚本写的：可能是手工录入，也可能是旧版本数据。
+        # 此时既不能覆盖，也不能拿这些账目反推预算，只能提示用户显式重置。
         logger.warning(
-            "检测到已有 %s 笔账目，跳过自动导入；需要干净的演示数据请执行 --reset",
-            existing,
+            "检测到 %s 笔非演示账目（无演示标记），跳过自动导入；"
+            "需要干净的演示数据请执行 --reset",
+            expense_count,
         )
         return {"expenses": 0, "budgets": 0, "skipped": 1}
+
+    # 走到这里说明：账本为空（可能还留着旧的标记），正常导入
+    if marker is not None:
+        # 标记还在但账目被清空了，删掉旧标记后重新写入
+        db.delete(marker)
+        db.flush()
 
     expenses = _insert_expenses(db, moment)
     db.flush()  # sessionmaker 关闭了 autoflush，预算统计需要先落库
 
+    budgets = 0
     has_month_budget = db.scalar(
         select(func.count()).select_from(Budget).where(Budget.month == month)
     ) or 0
     if not has_month_budget:
         budgets = _insert_budgets(db, moment)
 
+    db.add(SeedMarker(name=SEED_NAME, version=SEED_VERSION, seeded_at=moment))
     db.commit()
     logger.info("演示数据写入完成：%s 笔账单，%s 条预算", expenses, budgets)
     return {"expenses": expenses, "budgets": budgets, "skipped": 0}
@@ -251,7 +294,8 @@ def main() -> int:
         summary = seed_demo_data(db, reset=args.reset)
 
     if summary["skipped"]:
-        print("账本与当月预算都已存在，已跳过；需要重建请追加 --reset")
+        print("未导入：演示数据已存在，或库里已有非演示账目（详见上方日志）；"
+              "需要重建请追加 --reset")
     else:
         action = "重建" if args.reset else "写入"
         print(f"演示数据{action}完成：{summary['expenses']} 笔账单，{summary['budgets']} 条预算")

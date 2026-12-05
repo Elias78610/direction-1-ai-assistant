@@ -3,7 +3,8 @@
 新增模型时，在这里补充 import，main.py 中的 create_all 才会建表。
 """
 
-from app.modules.budget.models import Budget
+from app.modules.budget.models import Budget, CategoryBudget
 from app.modules.expense.models import Expense
+from app.modules.seed_marker import SeedMarker
 
-__all__ = ["Budget", "Expense"]
+__all__ = ["Budget", "CategoryBudget", "Expense", "SeedMarker"]
